@@ -119,26 +119,32 @@ in
     description = "Alexandre PADOVAN";
     extraGroups = [ "networkmanager" "wheel" ];
     packages = with pkgs; [
+      appflowy
       android-tools
       bitwarden-desktop
-      jetbrains.idea
+      gimp-with-plugins
+      inkscape
+      jetbrains-toolbox
       kdePackages.kate
-      nodejs_24
-      jdk25_headless
-      jdk21_headless
+      mongodb-compass
+      nextcloud-client
+      parsec-bin
       scrcpy
       thunderbird-bin
       vesktop
+      vial
     ];
     shell = pkgs.zsh;
   };
 
   environment.systemPackages = with pkgs; [
-    wget
-    git
-    fzf
+    docker
     fastfetch
+    fzf
+    git
+    nodejs_24
     pam_u2f
+    wget
     yubioath-flutter
   ];
 
@@ -162,6 +168,27 @@ in
     gnupg = {
       agent.enable = true;
       agent.enableSSHSupport = true;
+      pinentryPackage = pkgs.pinentry-qt;
+    };
+
+    git = {
+      enable = true;
+      config = {
+        user = {
+          name = "Alexandre Padovan";
+          email = "contact@alexpado.fr";
+          signingKey = "93BA35487DB67B26"; # Your [SC] key ID
+        };
+        commit = {
+          gpgSign = true;
+        };
+        tag = {
+          gpgSign = true;
+        };
+        gpg = {
+          program = "${pkgs.gnupg}/bin/gpg2";
+        };
+      };
     };
 
     zsh = {
@@ -172,7 +199,7 @@ in
 
       ohMyZsh = {
         enable = true;
-        plugins = [ "git" "fzf-tab" ];
+        plugins = [ "git" "fzf-tab" "gpg-agent"];
         theme = "headline";
         custom = "${zsh-custom-dir}";
       };
