@@ -168,7 +168,6 @@ in
     gnupg = {
       agent.enable = true;
       agent.enableSSHSupport = true;
-      pinentryPackage = pkgs.pinentry-qt;
     };
 
     git = {
