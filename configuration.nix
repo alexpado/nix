@@ -41,6 +41,22 @@ in
   boot.loader.systemd-boot.enable = true;
   boot.loader.efi.canTouchEfiVariables = true;
 
+  boot.initrd = {
+    systemd.enable = true;
+    kernelModules = [ "vfat" "nls_cp437" "nls_iso8859_1" "usbhid" ];
+
+    luks.devices."luks-22b7c406-94d0-49cb-bb5a-a3d8fb0f67e8" = {
+      device = "/dev/disk/by-uuid/22b7c406-94d0-49cb-bb5a-a3d8fb0f67e8";
+      crypttabExtraOpts = [ "fido2-device=auto" ];
+    };
+  };
+
+  fileSystems."/mnt/internal_ssd" = {
+    device = "/dev/disk/by-uuid/aac75dce-2b5f-479e-8aaf-54f95e39b7e3";
+    fsType = "ext4";
+    options = [ "defaults" "nofail" "user" ];
+  };
+
   networking = {
     hostName = "devexmachina";
     networkmanager.enable = true;
@@ -76,6 +92,25 @@ in
     displayManager.sddm.enable = true;
     desktopManager.plasma6.enable = true;
     pcscd.enable = true;
+
+    udev = {
+      packages = with pkgs; [
+        yubikey-personalization
+        libfido2
+      ];
+    };
+  };
+
+  systemd.user.services.polkit-kde-authentication-agent-1 = {
+    description = "polkit-kde-authentication-agent-1";
+    wantedBy = [ "graphical-session.target" ];
+    serviceConfig = {
+        Type = "simple";
+        ExecStart = "${pkgs.kdePackages.polkit-kde-agent-1}/libexec/polkit-kde-authentication-agent-1";
+        Restart = "on-failure";
+        RestartSec = 1;
+        TimeoutStopSec = 10;
+      };
   };
 
   console.keyMap = "us-acentos";
@@ -112,7 +147,30 @@ in
     ];
   };
 
-  security.rtkit.enable = true;
+  security = {
+    rtkit.enable = true;
+    polkit.enable = true;
+
+    wrappers.docker-rootlesskit = {
+      owner = "root";
+      group = "root";
+      capabilities = "cap_net_bind_service+ep";
+      source = "${pkgs.rootlesskit}/bin/rootlesskit";
+    };
+
+    pam = {
+      services = {
+        login.u2fAuth = true;
+        sddm.u2fAuth = true;
+        kde.u2fAuth = true;
+        sudo.u2fAuth = true;
+      };
+
+      u2f.settings = {
+        cue = true;
+      };
+    };
+  };
 
   users.users.alexpado = {
     isNormalUser = true;
@@ -138,15 +196,26 @@ in
   };
 
   environment.systemPackages = with pkgs; [
-    docker
     fastfetch
     fzf
     git
     nodejs_24
     pam_u2f
+    pciutils
+    usbutils
     wget
+    yubikey-manager
+    yubikey-personalization
     yubioath-flutter
+    wireguard-tools
   ];
+
+  virtualisation = {
+    docker.rootless = {
+      enable = true;
+      setSocketVariable = true;
+    };
+  };
 
   programs = {
     spicetify = let
@@ -166,8 +235,11 @@ in
     };
 
     gnupg = {
-      agent.enable = true;
-      agent.enableSSHSupport = true;
+      agent = {
+        enable = true;
+        enableSSHSupport = true;
+        enableExtraSocket = true;
+      };
     };
 
     git = {
