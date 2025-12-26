@@ -37,6 +37,7 @@ in
       ./hardware-configuration.nix
       ./fido.nix
       ./docker.nix
+      ./hardware-accel.nix
       inputs.spicetify-nix.nixosModules.default
     ];
 
