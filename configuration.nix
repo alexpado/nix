@@ -36,6 +36,7 @@ in
     [ # Include the results of the hardware scan.
       ./hardware-configuration.nix
       ./fido.nix
+      ./docker.nix
       inputs.spicetify-nix.nixosModules.default
     ];
 
@@ -87,13 +88,6 @@ in
     displayManager.sddm.enable = true;
     desktopManager.plasma6.enable = true;
     pcscd.enable = true;
-
-    udev = {
-      packages = with pkgs; [
-        yubikey-personalization
-        libfido2
-      ];
-    };
   };
 
   console.keyMap = "us-acentos";
@@ -132,13 +126,6 @@ in
 
   security = {
     rtkit.enable = true;
-
-    wrappers.docker-rootlesskit = {
-      owner = "root";
-      group = "root";
-      capabilities = "cap_net_bind_service+ep";
-      source = "${pkgs.rootlesskit}/bin/rootlesskit";
-    };
   };
 
   users.users.alexpado = {
@@ -175,13 +162,6 @@ in
     wget
     wireguard-tools
   ];
-
-  virtualisation = {
-    docker.rootless = {
-      enable = true;
-      setSocketVariable = true;
-    };
-  };
 
   programs = {
     spicetify = let
@@ -258,6 +238,13 @@ in
       syntaxHighlighting.enable = true;
     };
 
+  };
+
+  networking = {
+    firewall = {
+      enable = true;
+      trustedInterfaces = [ "wireguard" ];
+    };
   };
 
   system.stateVersion = "25.05";
