@@ -10,21 +10,35 @@
 
       # Lock session when disconnecting fido key
       extraRules = ''
-    ACTION=="remove", SUBSYSTEM=="usb", ENV{ID_VENDOR_ID}=="1050", ENV{ID_MODEL_ID}=="0407", RUN+="${pkgs.systemd}/bin/loginctl lock-sessions"
-  '';
+        ACTION=="remove", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", \
+          ENV{PRODUCT}=="1050/407/*", \
+          RUN+="${pkgs.systemd}/bin/systemctl start lock-on-yubikey-remove.service"
+      '';
     };
   };
 
-  systemd.user.services.polkit-kde-authentication-agent-1 = {
-    description = "polkit-kde-authentication-agent-1";
-    wantedBy = [ "graphical-session.target" ];
-    serviceConfig = {
-        Type = "simple";
-        ExecStart = "${pkgs.kdePackages.polkit-kde-agent-1}/libexec/polkit-kde-authentication-agent-1";
-        Restart = "on-failure";
-        RestartSec = 1;
-        TimeoutStopSec = 10;
+  systemd = {
+    user = {
+      services.polkit-kde-authentication-agent-1 = {
+        description = "polkit-kde-authentication-agent-1";
+        wantedBy = [ "graphical-session.target" ];
+        serviceConfig = {
+          Type = "simple";
+          ExecStart = "${pkgs.kdePackages.polkit-kde-agent-1}/libexec/polkit-kde-authentication-agent-1";
+          Restart = "on-failure";
+          RestartSec = 1;
+          TimeoutStopSec = 10;
+        };
       };
+    };
+    services.lock-on-yubikey-remove = {
+      enable = true;
+      description = "Lock sessions when YubiKey is removed";
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = "${pkgs.systemd}/bin/loginctl lock-sessions";
+      };
+    };
   };
 
   # USB utils and Yubikey tools
