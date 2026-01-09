@@ -16,29 +16,14 @@
     docker.rootless = {
       enable = true;
       setSocketVariable = true;
-    };
-  };
-
-  systemd.network = {
-    netdevs."10-docker" = {
-      netdevConfig = {
-        Kind = "dummy";
-        Name = "docker";
+      daemon.settings = {
+        dns = [ "10.0.2.3" ];
+        host-gateway-ip = "10.0.2.2";
       };
     };
-    networks."10-docker" = {
-      matchConfig.Name = "docker";
-      networkConfig.Address = "198.18.0.1/24";
-    };
   };
 
-  networking = {
-    useNetworkd = true;
-
-    networkmanager.unmanaged = [ "docker" ];
-
-    firewall = {
-      trustedInterfaces = [ "docker" ];
-    };
-  };
+  systemd.user.services.docker.serviceConfig.Environment = [
+    "DOCKERD_ROOTLESS_ROOTLESSKIT_DISABLE_HOST_LOOPBACK=false"
+  ];
 }
