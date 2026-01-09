@@ -133,22 +133,28 @@ in
       appflowy
       android-tools
       bitwarden-desktop
+      dolphin-emu
+      ffmpeg
       gimp-with-plugins
       inkscape
       jetbrains-toolbox
       kdePackages.kate
       mongodb-compass
+      mpv
       nextcloud-client
       parsec-bin
       scrcpy
+      teams-for-linux
       thunderbird-bin
       vesktop
       vial
+      yarn-berry
     ];
     shell = pkgs.zsh;
   };
 
   environment.systemPackages = with pkgs; [
+    alsa-utils
     fastfetch
     fzf
     git
@@ -157,7 +163,9 @@ in
     pciutils
     usbutils
     wget
+    wl-clipboard
     wireguard-tools
+    zenity
   ];
 
   programs = {
