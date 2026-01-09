@@ -41,6 +41,8 @@ in
       inputs.spicetify-nix.nixosModules.default
     ];
 
+  hardware.bluetooth.enable = true;
+
   boot = {
     loader = {
       systemd-boot.enable = true;
