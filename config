@@ -1,0 +1,29 @@
+#!/usr/bin/env sh
+
+_load() {
+  echo "Importing from /etc/nixos/ to current directory..."
+  # 1. Remove all local .nix files
+  rm -f ./*.nix
+  # 2. Copy all .nix files from /etc/nixos EXCEPT hardware-configuration.nix
+  find /etc/nixos -maxdepth 1 -name "*.nix" ! -name "hardware-configuration.nix" -exec cp {} . \;
+}
+
+_install() {
+  echo "Exporting to /etc/nixos/..."
+  # 1. Remove all .nix files in /etc/nixos EXCEPT hardware-configuration.nix
+  sudo find /etc/nixos -maxdepth 1 -name "*.nix" ! -name "hardware-configuration.nix" -delete
+  # 2. Copy all local .nix files to /etc/nixos
+  sudo cp ./*.nix /etc/nixos/
+}
+
+case $1 in
+  load)
+    _load
+    ;;
+  install)
+    _install
+    ;;
+  *)
+    echo "Unknown command. Supported commands are 'load' and 'install'."
+    ;;
+esac
