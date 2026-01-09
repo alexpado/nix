@@ -48,12 +48,6 @@ in
     };
   };
 
-  fileSystems."/mnt/internal_ssd" = {
-    device = "/dev/disk/by-uuid/aac75dce-2b5f-479e-8aaf-54f95e39b7e3";
-    fsType = "ext4";
-    options = [ "defaults" "nofail" "user" ];
-  };
-
   networking = {
     hostName = "devexmachina";
     networkmanager.enable = true;
