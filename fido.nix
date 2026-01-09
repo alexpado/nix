@@ -75,8 +75,8 @@
     kernelModules = [ "vfat" "nls_cp437" "nls_iso8859-1" "usbhid" ];
 
     # Update this on another system
-    luks.devices."luks-22b7c406-94d0-49cb-bb5a-a3d8fb0f67e8" = {
-      device = "/dev/disk/by-uuid/22b7c406-94d0-49cb-bb5a-a3d8fb0f67e8";
+    luks.devices."luks-5e258dd9-40db-4a0f-aeb2-39d125c4e29b" = {
+      device = "/dev/disk/by-uuid/5e258dd9-40db-4a0f-aeb2-39d125c4e29b";
       crypttabExtraOpts = [ "fido2-device=auto" ];
     };
   };
