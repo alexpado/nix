@@ -1,6 +1,8 @@
-# FIDO on Nix
+# Akio's NixOS Configuration
 
-### Enroll for KDE
+## FIDO Configuration
+
+### Enroll with KDE
 
 ```
 nix-shell -p pam_u2f
