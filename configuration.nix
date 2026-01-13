@@ -38,6 +38,7 @@ in
       ./fido.nix
       ./docker.nix
       ./hardware-accel.nix
+      ./mounts.nix
       inputs.spicetify-nix.nixosModules.default
     ];
 
@@ -147,7 +148,6 @@ in
       teams-for-linux
       thunderbird-bin
       vesktop
-      vial
       yarn-berry
     ];
     shell = pkgs.zsh;
@@ -155,13 +155,16 @@ in
 
   environment.systemPackages = with pkgs; [
     alsa-utils
+    btrfs-progs
     fastfetch
     fzf
     git
+    gparted
     nodejs_24
     pam_u2f
     pciutils
     usbutils
+    vial
     wget
     wl-clipboard
     wireguard-tools
@@ -244,6 +247,8 @@ in
     };
 
   };
+
+  services.udev.packages = [ pkgs.vial ];
 
   networking = {
     firewall = {
