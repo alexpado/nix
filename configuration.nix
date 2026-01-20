@@ -75,31 +75,30 @@ in
     };
   };
 
-  services = {
-    xserver = {
-      enable = true;
-      xkb = {
-        layout = "us";
-        variant = "intl";
-      };
-    };
-
-    displayManager.sddm.enable = true;
-    desktopManager.plasma6.enable = true;
-    pcscd.enable = true;
-  };
-
   console.keyMap = "us-acentos";
 
   services = {
-    printing.enable = true;
-
     pipewire = {
       enable = true;
       alsa.enable = true;
       alsa.support32Bit = true;
       pulse.enable = true;
     };
+
+    xserver = {
+      enable = true;
+      xkb = {
+        layout = "us";
+        variant = "intl";
+      };
+      videoDrivers = [ "modesetting" ];
+    };
+
+    udev.packages = [ pkgs.vial ];
+    printing.enable = true;
+    displayManager.sddm.enable = true;
+    desktopManager.plasma6.enable = true;
+    pcscd.enable = true;
   };
 
   fonts = {
@@ -248,8 +247,6 @@ in
     };
 
   };
-
-  services.udev.packages = [ pkgs.vial ];
 
   networking = {
     firewall = {
