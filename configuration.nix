@@ -143,6 +143,7 @@ in
       mongodb-compass
       mpv
       nextcloud-client
+      obs-studio
       parsec-bin
       scrcpy
       teams-for-linux
@@ -155,11 +156,13 @@ in
 
   environment.systemPackages = with pkgs; [
     alsa-utils
+    btop
     btrfs-progs
     fastfetch
     fzf
     git
     gparted
+    htop
     nodejs_24
     pam_u2f
     pciutils
@@ -168,6 +171,7 @@ in
     wget
     wl-clipboard
     wireguard-tools
+    xkill
     zenity
   ];
 
