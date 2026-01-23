@@ -159,6 +159,7 @@ in
     alsa-utils
     btop
     btrfs-progs
+    easyeffects
     fastfetch
     fzf
     git
@@ -256,7 +257,7 @@ in
   networking = {
     firewall = {
       enable = true;
-      trustedInterfaces = [ "wireguard" ];
+      trustedInterfaces = [ "wireguard" "enp1s0" ];
     };
   };
 
