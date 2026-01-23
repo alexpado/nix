@@ -144,6 +144,7 @@ in
       mpv
       nextcloud-client
       obs-studio
+      onlyoffice-desktopeditors
       parsec-bin
       scrcpy
       teams-for-linux
