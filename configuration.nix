@@ -46,6 +46,7 @@ in
 
   boot = {
     kernelPackages = pkgs.linuxPackages_latest;
+    kernelModules = [ "msr" "cpuid" ];
     loader = {
       systemd-boot.enable = true;
       efi.canTouchEfiVariables = true;
@@ -94,7 +95,13 @@ in
       videoDrivers = [ "modesetting" ];
     };
 
-    udev.packages = [ pkgs.vial ];
+    udev = {
+      extraRules = ''
+        KERNEL=="msr*", GROUP="msr", MODE="0440"
+      '';
+      packages = [ pkgs.vial ];
+    };
+
     printing.enable = true;
     displayManager.sddm.enable = true;
     desktopManager.plasma6.enable = true;
@@ -126,33 +133,38 @@ in
     rtkit.enable = true;
   };
 
-  users.users.alexpado = {
-    isNormalUser = true;
-    description = "Alexandre PADOVAN";
-    extraGroups = [ "networkmanager" "wheel" ];
-    packages = with pkgs; [
-      appflowy
-      android-tools
-      bitwarden-desktop
-      dolphin-emu
-      ffmpeg
-      gimp-with-plugins
-      inkscape
-      jetbrains-toolbox
-      kdePackages.kate
-      mongodb-compass
-      mpv
-      nextcloud-client
-      obs-studio
-      onlyoffice-desktopeditors
-      parsec-bin
-      scrcpy
-      teams-for-linux
-      thunderbird-bin
-      vesktop
-      yarn-berry
-    ];
-    shell = pkgs.zsh;
+  users = {
+    groups.msr = {};
+
+    users.alexpado = {
+      isNormalUser = true;
+      description = "Alexandre PADOVAN";
+      extraGroups = [ "networkmanager" "wheel" "msr" ];
+      packages = with pkgs; [
+        appflowy
+        android-tools
+        bitwarden-desktop
+        cpu-energy-meter
+        dolphin-emu
+        ffmpeg
+        gimp-with-plugins
+        inkscape
+        jetbrains-toolbox
+        kdePackages.kate
+        mongodb-compass
+        mpv
+        nextcloud-client
+        obs-studio
+        onlyoffice-desktopeditors
+        parsec-bin
+        scrcpy
+        teams-for-linux
+        thunderbird-bin
+        vesktop
+        yarn-berry
+      ];
+      shell = pkgs.zsh;
+    };
   };
 
   environment.systemPackages = with pkgs; [
