@@ -269,7 +269,7 @@ in
   networking = {
     firewall = {
       enable = true;
-      trustedInterfaces = [ "wireguard" "enp1s0" ];
+      trustedInterfaces = [ "wireguard" "enp1s0" "enp0s20f0u4u2" ];
     };
   };
 
