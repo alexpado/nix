@@ -151,6 +151,7 @@ in
         inkscape
         jetbrains-toolbox
         kdePackages.kate
+        modrinth-app
         mongodb-compass
         mpv
         nextcloud-client
