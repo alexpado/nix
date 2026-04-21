@@ -156,8 +156,8 @@ in
       extraGroups = [ "networkmanager" "wheel" "msr" ];
       packages = with pkgs; [
         appflowy
-        android-tools
         bitwarden-desktop
+        blanket
         cpu-energy-meter
         dolphin-emu
         ffmpeg
@@ -165,8 +165,10 @@ in
         inkscape
         jetbrains-toolbox
         kdePackages.kate
+        kdePackages.yakuake
         modrinth-app
         mongodb-compass
+        moonlight-qt
         mpv
         nextcloud-client
         obs-studio
@@ -176,33 +178,41 @@ in
         teams-for-linux
         thunderbird-bin
         vesktop
+        vlc
+        vscode
         yarn-berry
       ];
       shell = pkgs.zsh;
     };
   };
 
-  environment.systemPackages = with pkgs; [
-    alsa-utils
-    btop
-    btrfs-progs
-    easyeffects
-    fastfetch
-    fzf
-    git
-    gparted
-    htop
-    nodejs_24
-    pam_u2f
-    pciutils
-    usbutils
-    vial
-    wget
-    wl-clipboard
-    wireguard-tools
-    xkill
-    zenity
-  ];
+  environment = {
+    sessionVariables.NIXOS_OZONE_WL = "1";
+    systemPackages = with pkgs; [
+      alsa-utils
+      android-tools
+      appimage-run
+      btop
+      btrfs-progs
+      easyeffects
+      fastfetch
+      fzf
+      git
+      gparted
+      htop
+      lm_sensors
+      nodejs_24
+      pam_u2f
+      pciutils
+      usbutils
+      vial
+      wget
+      wl-clipboard
+      wireguard-tools
+      xkill
+      zenity
+    ];
+  };
 
   programs = {
     spicetify = let
