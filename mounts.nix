@@ -11,6 +11,12 @@
     ];
   };
 
+  fileSystems."/tmp" = {
+    device = "tmpfs";
+    fsType = "tmpfs";
+    options = [ "mode=1777" "size=4G" ];
+  };
+
   systemd.tmpfiles.rules = [
     "d /home/alexpado/Nextcloud 0755 alexpado users -"
   ];
