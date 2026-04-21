@@ -30,6 +30,11 @@ let
       cp -r ${fzf-tab-plugin}/* $out/plugins/fzf-tab/
     '';
   };
+
+  nix-flatpak = builtins.fetchTarball {
+    url = "https://github.com/gmodena/nix-flatpak/archive/v0.7.0.tar.gz";
+    sha256 = "sha256:1jsxx20jv2dmf75563i9ldyva99d0qcls2rm424ikx83hnasx47d";
+  };
 in
 {
   imports =
@@ -40,9 +45,11 @@ in
       ./hardware-accel.nix
       ./mounts.nix
       inputs.spicetify-nix.nixosModules.default
+      "${nix-flatpak}/modules/nixos.nix"
     ];
 
   hardware.bluetooth.enable = true;
+  hardware.opentabletdriver.enable = true;
 
   boot = {
     kernelPackages = pkgs.linuxPackages_latest;
@@ -100,6 +107,13 @@ in
         KERNEL=="msr*", GROUP="msr", MODE="0440"
       '';
       packages = [ pkgs.vial ];
+    };
+
+    flatpak = {
+      enable = true;
+      packages = [
+        "sh.ppy.osu"
+      ];
     };
 
     printing.enable = true;
