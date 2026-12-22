@@ -1,0 +1,9 @@
+id = "alexpado/turbo"
+name = "Intel Turbo Boost"
+version = "1.0.0"
+plugin_api = 24
+author = "alexpado"
+
+[[widget]]
+id = "turbo"
+entry = "widget.luau"
