@@ -16,14 +16,16 @@ The checkout can live anywhere; there is no copy step into `/etc/nixos`.
 git status --short --branch
 nix fmt -- --fail-on-change
 nix flake check --no-build
-nix build --no-link .#checks.x86_64-linux.{desktop,separation,turbo}
+nix build --no-link .#checks.x86_64-linux.{bootstrap,desktop,separation,turbo}
 nix build --no-link .#checks.x86_64-linux.{server-vm,workstation-vm} -L
 nix build --no-link .#checks.x86_64-linux.laptop-fixture
 nix build --no-link .#nixosConfigurations.devexmachina.config.system.build.toplevel
 ```
 
 `nix flake check -L` runs all flake checks, including the full laptop fixture
-and KVM tests. The desktop check runs the pinned Umbriel and Noctalia validators,
+and KVM tests. The bootstrap check runs ShellCheck and simulates device discovery,
+confirmation, scan failures and rollback in a disposable Git repository.
+The desktop check runs the pinned Umbriel and Noctalia validators,
 lints the local plugin, and checks both sets of workspace shortcuts. The Turbo
 test uses a temporary file and mocked Noctalia APIs. **The fixture is not an
 installer**: it has a synthetic disk, test monitors and no signing identity.
@@ -45,14 +47,57 @@ guest and arrange QEMU port forwarding. Never use this VM as a production host.
 
 ## First install: spare laptop only
 
-### 1. Discover the hardware
+### 1. Prepare the checkout on the installer
 
-Back up the laptop and test restoring the backup. Boot a recent NixOS ISO in
+**Already installed?** Use [hardware file recovery](#recover-missing-laptop-hardware-files)
+instead. For a fresh install, back up the laptop and test restoring the backup.
+Unplug unrelated storage. Boot a recent minimal NixOS ISO in
 UEFI mode with networking. Work in a root shell on the **installer**. Use
 `sudo -i`, then:
 
 ```sh
 export NIX_CONFIG='experimental-features = nix-command flakes'
+nix shell nixpkgs#git nixpkgs#jq
+git clone https://github.com/freya-shiyima/nix.git
+cd nix
+git log -1 --oneline
+```
+
+Confirm the reviewed revision and keep this shell open. The layout in
+`disks/uefi-luks-btrfs.nix` creates GPT, a 1 GiB FAT32 ESP at `/boot`, and
+LUKS2 (`cryptroot`) covering the remainder. Btrfs inside holds `@root`,
+`@home` and `@nix` at `/`, `/home` and `/nix`. They share free space;
+they are not independent backups. There is **no swap or hibernation** in this
+layout. For memory pressure consider `zramSwap.enable = true;` in the host.
+Hibernation needs persistent encrypted swap sized for the memory image and a
+tested resume configuration. Zram cannot hold a hibernation image.
+
+### 2. Prepare hardware files with bootstrap
+
+```sh
+./scripts/bootstrap.sh
+```
+
+Run as the checkout owner. Outside a root shell only the hardware scan uses
+`sudo`. The script locates the checkout and lists hosts that opt in through
+`installTargets` in their host module. Only `lab-laptop` qualifies, even before
+its hardware files exist. Select it, then match the internal SATA or NVMe
+**whole disk** by model, size and `/dev/disk/by-id/` identifier. Check the
+serial against `lsblk` and the physical drive. Stop if anything is ambiguous.
+
+Confirm the disk, then approve each existing file replacement separately.
+Bootstrap scans hardware without filesystems, uses the locked nixpkgs release
+for the initial `stateVersion`, and stages only `hardware/lab-laptop.nix` and
+`hardware/lab-laptop-inputs.nix`. It prints the remaining commands for manual
+review. It does not provision disks, install, activate, reboot, commit or push.
+Continue at **Validate both files** below.
+
+#### Manual fallback
+
+For manual preparation, verify the platform and disk yourself. Exclude the ISO,
+partitions, virtual devices and any disk in use, including mounted children.
+
+```sh
 test -d /sys/firmware/efi/efivars
 uname -m
 free -h
@@ -63,15 +108,8 @@ lsblk -o NAME,PATH,SIZE,MODEL,SERIAL,TRAN,TYPE,MOUNTPOINTS
 ls -l /dev/disk/by-id/
 ```
 
-Stop if the machine isn't x86_64 UEFI, or the intended drive is ambiguous.
-Unplug unrelated storage. Identify the internal **whole disk** by model,
-serial and capacity. Exclude the ISO, partitions and any disk in use.
-
-Use the revision containing this migration. While the diff is local, transfer
-the reviewed checkout including `.git`, all new files and `flake.lock` privately
-to the installer; cloning the old upstream revision will not include it. Once
-published, use `nix shell nixpkgs#git -c git clone https://github.com/alexpado/nix.git`
-and check out the reviewed revision. From that checkout:
+Stop unless the machine is x86_64 UEFI and the disk identity is certain.
+Back up existing files before replacing them.
 
 ```sh
 nixos-generate-config --show-hardware-config --no-filesystems > hardware/lab-laptop.nix
@@ -82,17 +120,6 @@ nix eval --raw --inputs-from . nixpkgs#lib.trivial.release
 Keep the platform, firmware/CPU selection, drivers and initrd modules. Review
 the scan for live-ISO artifacts. Remove any `fileSystems`, `swapDevices` and
 `boot.initrd.luks.devices` definitions that would duplicate Disko.
-
-### 2. Select the target explicitly
-
-The layout in `disks/uefi-luks-btrfs.nix` creates GPT, a 1 GiB FAT32 ESP at
-`/boot`, and LUKS2 (`cryptroot`) covering the remainder. Btrfs inside holds
-`@root`, `@home` and `@nix` at `/`, `/home` and `/nix`. They share free space;
-they are not independent backups. There is **no swap or hibernation** in this
-layout. Decide now: for memory pressure without hibernation consider
-`zramSwap.enable = true;` in the host. For hibernation, design encrypted,
-persistent swap sized for the memory image and configure and test resume before
-relying on it. Zram cannot hold a hibernation image.
 
 Create `hardware/lab-laptop-inputs.nix`. Replace both placeholders. Use the
 release of the NixOS system being installed (the pinned release above for
@@ -107,13 +134,17 @@ this flake), not the ISO's version. Keep it fixed after installation.
 }
 ```
 
-Use the same files on the builder and installer. New files must be visible to
-Git. Only add the reviewed non-secret files:
+Stage the two reviewed files with `git add hardware/lab-laptop{,-inputs}.nix`.
+
+#### Validate both files
+
+Use the same files on the builder and installer. Review the scan for live-ISO
+artifacts, confirm the disk and inspect the Disko dry-run before proceeding:
 
 ```sh
-git add hardware/lab-laptop{,-inputs}.nix
-git diff --cached -- hardware
+git diff --cached -- hardware/lab-laptop{,-inputs}.nix
 nix flake check --no-build
+nix eval --raw .#nixosConfigurations.lab-laptop.config.disko.devices.disk.system.device
 nix eval --json .#nixosConfigurations.lab-laptop.config.fileSystems
 nix eval --json .#nixosConfigurations.lab-laptop.config.boot.initrd.luks.devices
 nix eval .#nixosConfigurations.lab-laptop.config.boot.loader.systemd-boot.enable
@@ -159,11 +190,71 @@ nixos-enter --root /mnt -c 'passwd alexpado'
 
 Set the root recovery password at the installer prompt. Keep passwords,
 hashes, recovery material, GPG keys, token mappings and VPN credentials out of
-the checkout, command arguments, logs and Nix store. Keep a private copy of
-the reviewed Git tree with both hardware files and the lock for future
-rebuilds. Shut down, remove the ISO and cold boot. Test passphrase unlock,
+the checkout, command arguments, logs and Nix store.
+
+### 4. Before reboot: preserve the entire checkout
+
+**Staging is not a backup.** The ISO's writable filesystem disappears at
+shutdown. A fresh clone will lack the staged hardware files and the laptop
+output will disappear. Verify `/mnt/home` is mounted on the installed disk.
+From the installer checkout, copy into a **new** directory, including `.git`
+(with its index), both hardware files and `flake.lock`. Stop on any error:
+
+```sh
+findmnt --mountpoint /mnt/home
+mkdir /mnt/home/alexpado/nix && cp -a . /mnt/home/alexpado/nix/
+nixos-enter --root /mnt -c 'chown -R alexpado:users /home/alexpado/nix'
+for file in flake.lock hardware/lab-laptop{,-inputs}.nix; do
+  cmp "$file" "/mnt/home/alexpado/nix/$file" || break
+done
+nixos-enter --root /mnt -c 'su - alexpado -c "cd ~/nix && git status --short && git ls-files --error-unmatch flake.lock hardware/lab-laptop.nix hardware/lab-laptop-inputs.nix"'
+```
+
+Confirm all three paths are listed and keep a separate private backup.
+Shut down, remove the ISO and cold boot. Test passphrase unlock,
 console login (Ctrl+Alt+F3), `sudo -v` and the Umbriel session **before**
 adding token-based unlock.
+
+### Recover missing laptop hardware files
+
+On the **running installed laptop**, restore the original checkout and lock
+from backup if possible. Otherwise clone the fork, check out the revision used
+to install and work there as `alexpado`. Keep any surviving files. Do **not**
+run bootstrap, Disko, formatting or installation commands for this repair.
+
+```sh
+findmnt --mountpoint /
+sudo cryptsetup status cryptroot
+lsblk -o NAME,PATH,SIZE,MODEL,SERIAL,TYPE,FSTYPE,MOUNTPOINTS
+ls -l /dev/disk/by-id/
+sudo nixos-generate-config --show-hardware-config --no-filesystems > hardware/lab-laptop.nix.new
+cat hardware/lab-laptop.nix.new
+```
+
+Check the scan for the correct platform and drivers and no `fileSystems`,
+`swapDevices` or `boot.initrd.luks.devices`. If the scan was lost, move the
+reviewed file into place with `mv -i hardware/lab-laptop.nix{.new,}`.
+Trace `cryptroot` back through its LUKS partition to the **parent disk**.
+Verify the existing whole-disk by-id link with `readlink -e`. If needed,
+recreate `hardware/lab-laptop-inputs.nix` using the manual template above,
+that disk identity and the **original** `stateVersion` from installation
+records or backup. The current OS or updated lock may report a different
+release. Stop if uncertain. Restore any custom output mappings and FIDO setting.
+
+```sh
+git add -- hardware/lab-laptop{,-inputs}.nix
+git diff --cached -- hardware/lab-laptop{,-inputs}.nix
+nix flake check --no-build
+nix eval --raw .#nixosConfigurations.lab-laptop.config.system.stateVersion
+nix eval --raw .#nixosConfigurations.lab-laptop.config.disko.devices.disk.system.device
+nix eval --json .#nixosConfigurations.lab-laptop.config.fileSystems
+nix eval --json .#nixosConfigurations.lab-laptop.config.boot.initrd.luks.devices
+nixos-rebuild build --flake .#lab-laptop
+```
+
+Compare the evaluated layout with the running mounts and encryption mapping.
+Once verified, run `sudo nixos-rebuild boot --flake .#lab-laptop` and back
+up the recovered checkout privately before rebooting.
 
 ## Authentication and recovery
 
@@ -196,7 +287,8 @@ adding token-based unlock.
 
 ## Desktop and migration notes
 
-Umbriel starts Noctalia once. Noctalia provides the bar, notifications,
+Umbriel starts Noctalia once. Workstations use UPower for battery level
+and charging status. Noctalia provides the bar, notifications,
 wallpaper picker, launcher, lock and polkit prompts. GNOME Keyring provides
 Secret Service. Use Seahorse to make **Login** the default collection. A
 password login can unlock it via PAM; a token-only login may require manual
@@ -293,7 +385,7 @@ extend isolation checks and build the new output before deployment.
       graphical login, sudo, polkit, key removal, lock and unlock.
 - [ ] `umbriel config validate`, `noctalia config validate`, one shell,
       US International, French formats, split toggle, all digit and move keys.
-- [ ] Lid/suspend/resume, brightness, audio, touchpad, three displays,
+- [ ] Battery and charging status, lid/suspend/resume, brightness, audio, touchpad, three displays,
       undock/redock, Moonlight on 9, OBS/browser sharing, X11 and clipboard.
 - [ ] Turbo in both directions versus `cat /sys/devices/system/cpu/intel_pstate/no_turbo`,
       after power-profile changes and resume; hidden on unsupported hardware.

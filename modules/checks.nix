@@ -27,8 +27,28 @@
     in
     {
       checks = {
+        bootstrap =
+          pkgs.runCommand "bootstrap"
+            {
+              nativeBuildInputs = [
+                pkgs.gitMinimal
+                pkgs.jq
+                pkgs.nix
+                pkgs.shellcheck
+              ];
+              targets = builtins.toJSON self.lib.installTargets;
+              passAsFile = [ "targets" ];
+            }
+            ''
+              shellcheck ${../scripts/bootstrap.sh} ${../tests/bootstrap.sh}
+              bash ${../tests/bootstrap.sh} ${../scripts/bootstrap.sh} "$targetsPath"
+              touch "$out"
+            '';
+
         separation =
           assert isolated server && isolated laptop;
+          assert laptop.services.upower.enable && workstation.services.upower.enable;
+          assert !server.services.upower.enable;
           assert !server.services.displayManager.enable && !server.programs.umbriel.enable;
           assert !server.services.greetd.enable && !server.security.pam.services.login.u2f.enable;
           assert !server.security.pam.services.sudo.u2f.enable && !(server.system.build ? noctalia);

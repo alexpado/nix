@@ -5,23 +5,29 @@
   ...
 }:
 let
-  hardware = ../../../hardware/lab-laptop.nix;
-  selection = ../../../hardware/lab-laptop-inputs.nix;
+  name = "lab-laptop";
+  layout = "uefi-luks-btrfs";
+  hardware = ../../../hardware + "/${name}.nix";
+  selection = ../../../hardware + "/${name}-inputs.nix";
+  defaults = {
+    outputs = { };
+    fido = false;
+  };
   laptop =
     {
       device,
       stateVersion,
-      outputs ? { },
-      fido ? false,
+      outputs ? defaults.outputs,
+      fido ? defaults.fido,
     }:
     assert lib.assertMsg (
       builtins.match "[0-9]{2}\\.(05|11)" stateVersion != null
     ) "Set the laptop's initial stateVersion to the installed release (YY.MM).";
     {
       imports = [
-        self.nixosModules.lab-laptop
+        self.nixosModules.${name}
         inputs.disko.nixosModules.disko
-        (import ../../../disks/uefi-luks-btrfs.nix { inherit device; })
+        (import (../../../disks + "/${layout}.nix") { inherit device; })
       ]
       ++ lib.optional fido self.nixosModules.fido-unlock;
       config = {
@@ -32,7 +38,14 @@ let
     };
 in
 {
-  flake.nixosModules.lab-laptop = {
+  installTargets.${name} = {
+    inherit layout defaults;
+    system = "x86_64-linux";
+    boot = "uefi";
+    account = "alexpado";
+  };
+
+  flake.nixosModules.${name} = {
     imports = with self.nixosModules; [
       workstation
       alexpado
@@ -49,7 +62,7 @@ in
       lock-on-removal
       intel-turbo
     ];
-    networking.hostName = "lab-laptop";
+    networking.hostName = name;
     boot.loader.systemd-boot.enable = true;
     boot.loader.efi.canTouchEfiVariables = true;
     services.power-profiles-daemon.enable = true;
@@ -58,7 +71,7 @@ in
   flake.nixosConfigurations =
     lib.optionalAttrs (builtins.pathExists hardware && builtins.pathExists selection)
       {
-        lab-laptop = inputs.nixpkgs.lib.nixosSystem {
+        ${name} = inputs.nixpkgs.lib.nixosSystem {
           modules = [
             hardware
             (laptop (import selection))

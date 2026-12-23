@@ -108,6 +108,7 @@
         description = "Local plugin source for the Intel Turbo widget.";
       };
       config = {
+        services.upower.enable = true;
         system.build.noctalia = shell;
         environment.systemPackages = [ shell ];
       };
