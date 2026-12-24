@@ -22,6 +22,13 @@
         enableCompletion = true;
         autosuggestions.enable = true;
         syntaxHighlighting.enable = true;
+        shellAliases = {
+          bld = ''sudo nixos-rebuild switch --flake ".#$(hostname -s)"'';
+          upd = "sudo systemctl start gitops@latest.service";
+          updpkgs = "nix flake update";
+          cln = "sudo systemctl start nix-gc.service";
+          opt = "sudo nix-store --optimise";
+        };
         ohMyZsh = {
           enable = true;
           plugins = [

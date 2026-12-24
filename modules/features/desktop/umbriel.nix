@@ -141,7 +141,7 @@
           "Mod+Right" = "window-focus-or-output-right";
           "Mod+Up" = "window-focus-or-output-up";
           "Mod+Down" = "window-focus-or-output-down";
-          "Mod+Shift+S" = "spawn noctalia msg screenshot-region"
+          "Mod+Shift+S" = "spawn noctalia msg screenshot-region";
         };
       };
     in

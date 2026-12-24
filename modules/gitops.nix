@@ -34,31 +34,37 @@
           ExecStart = "${command}/bin/gitops ${args}";
         };
       };
+      pull =
+        args:
+        service args
+        // {
+          wants = [ "network-online.target" ];
+          after = [ "network-online.target" ];
+        };
     in
     {
       options.gitops = {
         enable = lib.mkEnableOption "verified NixOS deployments";
         repository = mkOption {
           type = types.nullOr (types.strMatching "https://github\\.com/[a-zA-Z0-9_-]+/[a-zA-Z0-9_.-]+\\.git");
+          default = "https://github.com/alexpado/nix.git";
+          description = "Repository for approved main deployments.";
+        };
+        testingRepository = mkOption {
+          type = types.nullOr (types.strMatching "https://github\\.com/[a-zA-Z0-9_-]+/[a-zA-Z0-9_.-]+\\.git");
           default = null;
+          description = "Repository for explicit testing-branch requests; null disables them.";
         };
         target = mkOption {
           type = types.strMatching "[a-z0-9][a-z0-9-]*";
           default = config.networking.hostName;
-        };
-        channel = mkOption {
-          type = types.enum [
-            "main"
-            "stable"
-          ];
-          default = "stable";
         };
         activation = mkOption {
           type = types.enum [
             "switch"
             "boot"
           ];
-          default = "boot";
+          default = "switch";
         };
         schedule = mkOption {
           type = types.nullOr types.nonEmptyStr;
@@ -72,6 +78,11 @@
         approvers = mkOption {
           type = fingerprints;
           default = [ ];
+        };
+        directApprovers = mkOption {
+          type = fingerprints;
+          default = [ ];
+          description = "Subset of approvers whose own signed main commits also authorize deployment.";
         };
         hardwareFiles = mkOption {
           type = types.listOf (types.strMatching "[a-zA-Z0-9_-]+\\.nix");
@@ -87,26 +98,13 @@
           type = types.ints.between 30 1800;
           default = 300;
         };
-        autoReboot = lib.mkEnableOption "reboot after preparing a boot generation";
-        rebootWindow = mkOption {
-          default = null;
-          description = "Local whole hours, inclusive start and exclusive end; may cross midnight.";
-          type = types.nullOr (
-            types.submodule {
-              options = {
-                start = mkOption { type = types.ints.between 0 23; };
-                end = mkOption { type = types.ints.between 0 23; };
-              };
-            }
-          );
-        };
       };
 
       config = lib.mkIf cfg.enable {
         assertions = [
           {
             assertion =
-              cfg.repository != null
+              (cfg.repository != null || cfg.testingRepository != null)
               && cfg.target == config.networking.hostName
               && cfg.hardwareFiles != [ ]
               && cfg.healthUnits != [ ]
@@ -115,33 +113,25 @@
           }
           {
             assertion =
-              cfg.trustedSigners != [ ]
-              && (
-                cfg.channel != "stable"
-                || (cfg.approvers != [ ] && lib.intersectLists cfg.approvers cfg.trustedSigners == [ ])
-              );
-            message = "Enroll signing fingerprints and separate stable approvers.";
+              (cfg.trustedSigners != [ ] || cfg.directApprovers != [ ])
+              && lib.intersectLists cfg.approvers cfg.trustedSigners == [ ]
+              && lib.all (key: lib.elem key cfg.approvers) cfg.directApprovers
+              && (cfg.schedule == null || (cfg.repository != null && cfg.approvers != [ ]));
+            message = "Enroll signing fingerprints and separate approvers; scheduled main deployments require both a main source and approval policy.";
           }
           {
             assertion = !cfg.requireConfirmation || (cfg.activation == "switch" && cfg.schedule == null);
             message = "SSH-confirmed tests require explicit switch requests.";
           }
-          {
-            assertion =
-              !cfg.autoReboot
-              || (
-                cfg.activation == "boot"
-                && cfg.rebootWindow != null
-                && cfg.rebootWindow.start != cfg.rebootWindow.end
-              );
-            message = "Automatic reboot requires boot mode and a maintenance window.";
-          }
         ];
         environment.systemPackages = [ command ];
         systemd.services = {
-          "gitops@" = service "apply %i";
+          "gitops@" = pull "apply main %i";
           gitops-rollback = service "restore";
           gitops-verify = service "verify-boot";
+        }
+        // lib.optionalAttrs (cfg.testingRepository != null) {
+          "gitops-testing@" = pull "apply testing %i";
         };
         systemd.timers.gitops-verify = {
           wantedBy = [ "timers.target" ];

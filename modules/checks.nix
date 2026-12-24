@@ -51,8 +51,38 @@
       noDeployment =
         cfg:
         !(cfg.systemd.services ? "gitops@")
+        && !(cfg.systemd.services ? "gitops-testing@")
         && !(cfg.systemd.timers ? gitops)
         && !lib.any (rule: builtins.elem "freya" rule.users) cfg.security.sudo.extraRules;
+      enrolled =
+        (self.nixosConfigurations.devexmachina.extendModules {
+          modules = [
+            {
+              gitops = {
+                enable = true;
+                schedule = "daily";
+                approvers = [ "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" ];
+                directApprovers = [ "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" ];
+                testingRepository = "https://github.com/freya-shiyima/nix.git";
+              };
+            }
+          ];
+        }).config;
+      nativeGc =
+        cfg:
+        cfg.nix.gc.automatic
+        && cfg.nix.gc.options == "--delete-older-than 7d"
+        && lib.hasInfix "OnCalendar=weekly\nPersistent=true" cfg.systemd.units."nix-gc.timer".text
+        && cfg.systemd.units ? "nix-gc.service"
+        && !cfg.nix.optimise.automatic
+        && !cfg.nix.settings.auto-optimise-store;
+      maintenanceAliases = {
+        bld = ''sudo nixos-rebuild switch --flake ".#$(hostname -s)"'';
+        upd = "sudo systemctl start gitops@latest.service";
+        updpkgs = "nix flake update";
+        cln = "sudo systemctl start nix-gc.service";
+        opt = "sudo nix-store --optimise";
+      };
     in
     {
       checks = {
@@ -73,6 +103,32 @@
               bash ${../tests/bootstrap.sh} ${../scripts/bootstrap.sh} "$targetsPath"
               touch "$out"
             '';
+
+        maintenance =
+          assert lib.all nativeGc [
+            server
+            workstation
+            lab
+          ];
+          assert !workstation.gitops.enable && workstation.gitops.activation == "boot";
+          assert !lab.gitops.enable && lab.gitops.activation == "switch" && lab.gitops.schedule == null;
+          assert lib.all
+            (
+              cfg:
+              lib.getAttrs (builtins.attrNames maintenanceAliases) cfg.programs.zsh.shellAliases
+              == maintenanceAliases
+            )
+            [
+              workstation
+              lab
+            ];
+          assert lib.all (entry: entry.assertion) enrolled.assertions;
+          assert lib.hasInfix " apply main %i" enrolled.systemd.units."gitops@.service".text;
+          assert lib.hasInfix " apply testing %i" enrolled.systemd.units."gitops-testing@.service".text;
+          assert lib.hasInfix "Unit=gitops@latest.service" enrolled.systemd.units."gitops.timer".text;
+          assert lib.hasInfix "OnCalendar=daily\nPersistent=true" enrolled.systemd.units."gitops.timer".text;
+          assert lib.hasInfix "OnBootSec=2min" enrolled.systemd.units."gitops-verify.timer".text;
+          pkgs.runCommand "maintenance-policy" { } "touch $out";
 
         separation =
           assert isolated server && isolated lab;
