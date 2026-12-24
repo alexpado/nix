@@ -1,10 +1,10 @@
 { self, ... }:
 {
   flake.nixosModules.devexmachina-deployment =
-    { lib, ... }:
+    { lib, specialArgs, ... }:
     let
-      enrollment = ../../../hardware/devexmachina-gitops.nix;
-      hasEnrollment = builtins.pathExists enrollment;
+      enrollment = specialArgs.devexmachinaEnrollmentFile or ../../../hardware/devexmachina-gitops.nix;
+      hasEnrollment = enrollment != null && builtins.pathExists enrollment;
     in
     {
       imports = [
