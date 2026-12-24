@@ -24,6 +24,7 @@
       devexmachina-network
       devexmachina-storage
       devexmachina-utilities
+      devexmachina-deployment
       ({ pkgs, ... }: {
         networking.hostName = "devexmachina";
         system.stateVersion = "25.05";

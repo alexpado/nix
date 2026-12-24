@@ -16,7 +16,7 @@ The checkout can live anywhere; there is no copy step into `/etc/nixos`.
 git status --short --branch
 nix fmt -- --fail-on-change
 nix flake check --no-build
-nix build --no-link .#checks.x86_64-linux.{bootstrap,desktop,separation,turbo,gitops}
+nix build --no-link .#checks.x86_64-linux.{bootstrap,desktop,separation,turbo,gitops,maintenance}
 nix build --no-link .#checks.x86_64-linux.{server-vm,workstation-vm,gitops-vm} -L
 nix build --no-link .#checks.x86_64-linux.freya-lab-fixture
 nix build --no-link .#nixosConfigurations.devexmachina.config.system.build.toplevel
@@ -270,7 +270,7 @@ up the recovered checkout privately before rebooting.
 ## Enroll private lab access
 
 These are separate, optional steps **after** the local installation. No
-network, client key, deployment signer or stable approval is pre-enrolled.
+network, client key, deployment signer or release approval is pre-enrolled.
 Keep the console available while testing. Reserve private IPv4 addresses for
 both endpoints on the management network. Do not forward SSH from the WAN.
 
@@ -375,58 +375,106 @@ access policies must be reviewed as carefully as the deployed code.
 
 ### Pull policy and promotion
 
-`self.nixosModules.gitops` is opt-in. The lab selects `main`, `switch` and
-explicit SSH confirmation, with no scheduled pulls. `devexmachina` remains
-manual; its proposed policy is `stable` plus `boot`, pending separate approval.
-`server-test` has no deployment automation.
+| Branch | Use |
+| --- | --- |
+| `main` | Approved configuration. Both the timer and `upd` use this branch. |
+| `testing` | Dependency updates and experiments. An administrator requests the exact signed tip manually, normally on `freya-lab`. |
 
-For a future opted-in host import `gitops` alongside the existing profile.
-Set `gitops.enable`, `repository` (canonical public GitHub HTTPS `.git` URL),
-`trustedSigners`, `approvers` for stable, `hardwareFiles` (filenames within
-`hardware/`), and `healthUnits`. `target` defaults to and must match the host
-name. Defaults are `channel = "stable"`, `activation = "boot"`, `schedule = null`
-and `autoReboot = false`. Set `schedule` to a systemd `OnCalendar` expression
-for periodic pulls. A local administrator can trigger the same path with
-`sudo systemctl start gitops@latest.service`. Automatic reboot requires `boot`
-and `rebootWindow = { start = 2; end = 4; };` or another explicit local-hour
-window. The end hour is exclusive. A later pull of the same pending revision
-can retry within the window. An unconfirmed lab test cannot run on a schedule.
+`main` follows the committed `flake.lock`. If the current tip is unauthorized,
+GitOps records a failure and leaves the existing generation in place.
+Enroll contributor fingerprints in `trustedSigners` and separate release
+keys in `approvers`. A contributor such as Freya signs the commit; a release
+approver signs the annotated `promote-<full-SHA>` tag over that exact commit.
+Only release keys explicitly listed in `directApprovers` can authorize their
+own commits directly on `main`. Alex can use this for small trusted changes.
+The host verifies the OpenPGP fingerprints and checks the promotion tag's
+internal name, direct target and independent signer.
 
-Each pull uses a locked, disposable checkout under `/var/lib/gitops`. The
-channel tip must match any explicitly requested SHA and carry a valid allowed
-OpenPGP signature. Required hardware files must be present in Git or supplied
-from `/etc/gitops/hardware`, never both. The service evaluates the hostname
-and builds the system with lock updates disabled. It skips unchanged successful
-revision/input pairs. It never runs Disko, installs a system or updates inputs.
-Systemd runs the checks and native NixOS generation tools perform activation.
-The standard upgrade service does not enforce this signing policy; deploy-rs
-offers reconnect rollback but its usual push path would add another authority.
+**Upstream migration (Alex):** Create `testing` from the merged `main` and
+protect `main` against force-push and deletion. Require signed commits and use
+review and checks for contributions; allow Alex's account to make the trusted
+direct pushes. Limit creation of `promote-*` tags to release approvers and
+block updates and deletion. Retire the previous deployment branch after all
+consumers have moved. Remove old branch-selection and reboot settings from
+local enrollment, and update any automation that requested lab tests using
+the old source. The lab `request` command now selects `testing`.
 
-- **Development:** protect `main` against force-pushes and deletion. Require
-  signed commits, review and passing checks. Signing alone never promotes.
-- **Stable:** separately authorize a release reviewer with a distinct key.
-  Protect `stable` against deletion, force-pushes and arbitrary writes. Require
-  review and passing checks on the exact candidate. Restrict creation of
-  `promote-*` tags to release reviewers, disallow edits/deletions and remove
-  bypasses. Configure these GitHub rules before enabling stable. After explicit
-  approval of the tested full SHA, the reviewer signs an annotated tag:
+To promote a tested contributor commit, review the exact SHA and publish it
+to `main` together with its approval tag. With `origin` pointing to upstream
+and permissions allowing that reviewed fast-forward:
 
-  ```sh
-  git verify-commit "$revision"
-  git tag -s -u "$approver" -m "Approve $revision for stable" "promote-$revision" "$revision"
-  git push --atomic origin "$revision:refs/heads/stable" "refs/tags/promote-$revision"
-  ```
+```sh
+git verify-commit "$revision"
+git tag -s -u "$approver" -m "Approve $revision for main" "promote-$revision" "$revision"
+git push --atomic origin "$revision:refs/heads/main" "refs/tags/promote-$revision"
+```
 
-  Use the authorized promotion workflow and a fast-forward only. A merge or
-  squash producing another SHA needs fresh validation and approval. The host
-  checks the signed tag's internal name, direct commit target and independent
-  approver fingerprint. A missing branch, tag or credential fails closed.
+If GitHub rules require a merge or squash that produces a different SHA,
+validate and authorize the resulting signed commit too. Until then, hosts
+report an unauthorized tip and stay on their current generation.
+
+### Enroll a host
+
+Import `self.nixosModules.gitops` in the host configuration if it isn't already
+imported. Enable it explicitly with `gitops.enable = true`. Install the
+reviewed public certificates and any local hardware inputs as above. Required
+`hardwareFiles` must be under `hardware/` in Git or supplied from
+`/etc/gitops/hardware`, never both. Set `healthUnits` to essential services;
+`target` defaults to the current hostname and must match it.
+
+- `repository` defaults to upstream for `main`. `testingRepository` separately
+  enables manual `testing` requests; use upstream or the intended testing fork.
+- `schedule` defaults to `null` (manual only). Set a systemd `OnCalendar`
+  expression such as `"daily"` and enroll `approvers` to enable unattended
+  pulls. Apply the reviewed enrollment configuration locally once.
+- `devexmachina` uses `boot`: it prepares the next generation while the running
+  desktop stays on its current generation. Reboot when convenient. A pending
+  boot must be verified or rolled back before applying another revision.
+- `freya-lab` uses `switch` with SSH confirmation, no schedule, and upstream
+  `testing` by default. An enrollment with only `trustedSigners` can test
+  `testing`; enroll the release keys too if the lab should deploy `main`.
+- Future servers normally use `switch`, the module default. Use no schedule
+  for hosts requiring SSH confirmation. `server-test` remains unenrolled.
+
+On `devexmachina`, keep local enrollment in `hardware/devexmachina-gitops.nix`.
+The file is a `gitops` attribute set, for example:
+
+```nix
+{
+  enable = true;
+  schedule = "daily";
+  trustedSigners = [ "<contributor primary fingerprint>" ];
+  approvers = [ "<Alex's release primary fingerprint>" ];
+  directApprovers = [ "<Alex's release primary fingerprint>" ];
+}
+```
+
+In the local checkout, mark the file with
+`git add -N -- hardware/devexmachina-gitops.nix` so Nix can see it. Keep it
+out of commits. Install its reviewed copy in `/etc/gitops/hardware` as
+root, along with `/etc/gitops/trusted.asc` as above, before applying the
+enrollment locally. The service copies that local policy into each checkout
+so the timer and trust settings survive a deployment. On future hosts, put
+enrollment in the tracked host configuration or use the same local-file
+pattern and list the file in `hardwareFiles`.
+
+For manual testing on `devexmachina`, explicitly configure
+`testingRepository`, fetch its `testing` ref in your checkout, check the exact
+SHA and use `sudo systemctl start "gitops-testing@$revision.service"`. The
+host's `boot` policy still applies. Use the same command on other enrolled
+hosts with testing enabled, or the limited SSH workflow below on the lab.
+
+Each run uses one host-wide deployment lock and a disposable checkout under
+`/var/lib/gitops`. It verifies the requested revision before evaluating and
+building the host with lock updates disabled. GitOps records the revision and
+local hardware digest, skips an already deployed match, and never reboots.
 
 ### Run a physical test
 
 1. In a separate development checkout prepare the change, run the checks and
    builds above, review and publish the signed commit through the usual approval
-   process. Verify `git rev-parse HEAD` matches `git ls-remote origin refs/heads/main`.
+   process. Verify `git rev-parse HEAD` matches the SHA from
+   `git ls-remote origin refs/heads/testing` (use the configured testing remote).
 2. From the enrolled client, in Bash:
 
    ```sh
@@ -434,7 +482,7 @@ offers reconnect rollback but its usual push path would add another authority.
    lab=(ssh -S none -o StrictHostKeyChecking=yes -o BatchMode=yes freya-lab)
    admin='sudo -n /run/current-system/sw/bin/gitops'
    printf '%s\n' "$revision" | "${lab[@]}" "$admin request"
-   "${lab[@]}" "journalctl -b -u gitops@$revision.service --no-pager -n 50"
+   "${lab[@]}" "journalctl -b -u gitops-testing@$revision.service --no-pager -n 50"
    ```
 
    The request queues a service. Wait for `confirming` with the exact SHA,
@@ -462,14 +510,27 @@ offers reconnect rollback but its usual push path would add another authority.
    and, at the console, `sudo cat /var/lib/gitops/result.json`. An explicit
    rollback also works after confirmation. A kernel hang, bad boot or lost
    network may still require console recovery via the previous boot entry.
-   `boot` deployments are pending until the next boot and service health check;
-   investigate `boot-unhealthy` locally before further deployment.
+   `boot` deployments are pending until the next boot and service health check.
 4. Report the full SHA, input digest, activation/rollback status, checks run
    and remaining observations. Over SSH, validators test configuration only.
    In an active lab session check Umbriel outputs, Noctalia, session logs
    (`journalctl --user -b`), notifications and shortcuts. Ask a person to check
    actual rendering, audio quality, charging, lid, external displays, USB,
    YubiKey touch and cold boot. Do not infer these from unit status.
+
+### Deployment status and recovery
+
+Use `systemctl list-timers gitops.timer gitops-verify.timer`,
+`journalctl -u 'gitops*.service'` and `sudo cat /var/lib/gitops/result.json`.
+The result file shows the latest outcome; use the journal for previous attempts
+and errors. Fetch, signature and build failures leave the running system and
+boot selection in place. Correct the cause and retry with `upd`.
+
+If activation is interrupted or a boot reports `boot-unhealthy`, inspect the
+journal and use `sudo gitops rollback` to restore the saved generation. This
+also cancels a pending boot while the previous system is still running. If the
+host cannot boot or be reached, select the previous generation at the console
+and inspect the state before trying another deployment.
 
 ## Authentication and recovery
 
@@ -555,30 +616,35 @@ set them interactively if needed. Review any local `/srv/shared` permissions
 and personal ffmpeg scripts separately. No global writable ACL or password
 hash is copied from the live system.
 
-## Routine rebuilds and updates
+## Routine rebuilds and maintenance
 
-Run in the Git checkout on the intended machine. Keep hardware changes in
-your own reviewed revision. Inspect local changes before pulling.
+| Zsh alias | What it does |
+| --- | --- |
+| `bld` | From the root of your local checkout, switch the current host with `sudo nixos-rebuild switch --flake ".#$(hostname -s)"`. Includes local changes to tracked or staged files. |
+| `upd` | Start `gitops@latest.service` on an enrolled host, using the same approved `main` path as the timer. |
+| `updpkgs` | Update the checkout's `flake.lock` with `nix flake update`; leaves deployment, commit and push to you. |
+| `cln` | Run native maintenance now with `sudo systemctl start nix-gc.service`. |
+| `opt` | Manually deduplicate the store with `sudo nix-store --optimise`. |
 
-```sh
-git status --short --branch
-git pull --ff-only
-host=$(hostname -s)
-nixos-rebuild build --flake ".#$host"
-sudo nixos-rebuild boot --flake ".#$host"
-```
+For dependency updates, work on `testing`, review `git diff -- flake.lock`,
+evaluate the flake and test the intended host before promoting it. Use
+`nix flake update nixpkgs` to update just `nixpkgs`. Keep state versions
+independent of input updates.
 
-Reboot for the selected generation. For an immediate routine switch instead
-of `boot`, use `sudo nixos-rebuild switch --flake ".#$host"`. Use `boot` for
-the first desktop cutover. Never include a disk operation in a rebuild.
+The shared NixOS profile runs native garbage collection weekly, catches up
+after missed runs, and removes generations older than seven days according to
+Nix's age-based rules. Hosts can override `nix.gc`. The running/system profile,
+the GitOps build's output link and its saved rollback profile protect the
+closures GitOps needs. Store optimisation is manual.
 
-Update inputs separately: `nix flake update nixpkgs` for one input or
-`nix flake update` for all. Review `git diff -- flake.lock`, run `nix fmt`,
-`nix flake check -L` and build the actual host before accepting the lock.
-To reproduce from a fresh clone use the same reviewed revision and hardware
-files, then `nix flake check --no-update-lock-file --no-build` and
-`nixos-rebuild build --flake ".#$(hostname -s)"`. Do not bump state versions
-as part of an input update.
+To rebuild an older configuration, check out its recorded revision in a
+separate worktree (`git worktree add --detach /path/to/recovery "$revision"`).
+Supply the matching reviewed local hardware files if needed and stage them so
+Nix sees them. From that worktree, use
+`nix flake check --no-update-lock-file --no-build` and
+`nixos-rebuild build --no-update-lock-file --flake ".#$(hostname -s)"`.
+This uses that revision's committed lock and works while its dependencies
+are still available. Inspect the result before selecting it for activation.
 
 To add a host, put its plain scan in `hardware/` and an explicit disk function
 in `disks/` only for new installations. Add `modules/hosts/<name>/host.nix`

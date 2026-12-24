@@ -45,7 +45,7 @@
 
         # Substitute only source/build with local VM specialisations. Activation, the
         # independent timer, SSH confirmation and recovery use the production code.
-        systemd.services."gitops@" = {
+        systemd.services."gitops-testing@" = {
           path = [ config.nix.package ];
           serviceConfig.ExecStart = lib.mkForce "${pkgs.python3}/bin/python3 ${pkgs.writeText "vm-candidate.py" ''
             import runpy
@@ -55,10 +55,10 @@
             revision = sys.argv[1]
             name = {"a" * 40: "blocked", "b" * 40: "healthy"}[revision]
             system = Path("/run/booted-system/specialisation") / name
-            entry.__globals__["checkout"] = lambda *args: dict(revision=revision, hardware="fixture")
+            entry.__globals__["checkout"] = lambda *args: dict(branch="testing", revision=revision, hardware="fixture")
             entry.__globals__["build"] = lambda *args: str(system.resolve())
             entry("${pkgs.writeText "vm-policy.json" (builtins.toJSON config.gitops)}",
-                  "/run/booted-system/sw/bin/gitops", "apply", revision)
+                  "/run/booted-system/sw/bin/gitops", "apply", "testing", revision)
           ''} %i";
         };
       };
@@ -88,7 +88,7 @@
         client.wait_until_succeeds(f"{probe} id", timeout=60)
         for command in [
             f"{probe} sudo -n id",
-            f"{probe} {sudo} apply latest",
+            f"{probe} {sudo} apply main latest",
             f"{ssh} {target} {sudo} request <<< invalid",
         ]:
             status, output = client.execute(f"{command} 2>&1", timeout=70)

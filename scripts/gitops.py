@@ -61,34 +61,36 @@ def verify(repo, kind, ref, trusted, home):
     return signatures[0]
 
 
-def authorize(repo, cfg, revision):
+def authorize(repo, cfg, branch, revision, fetch):
     with tempfile.TemporaryDirectory() as home:
         run("gpg", "--homedir", home, "--batch", "--no-autostart", "--import", ENROLLMENT / "trusted.asc")
-        author = verify(repo, "commit", revision, cfg["trustedSigners"], home)
-        if cfg["channel"] == "stable":
+        direct = cfg["directApprovers"]
+        author = verify(repo, "commit", revision, cfg["trustedSigners"] + direct, home)
+        if branch == "main" and author not in direct:
             tag = f"promote-{revision}"
             ref = f"refs/tags/{tag}"
+            run(*fetch, f"{ref}:{ref}", cwd=repo)
             approver = verify(repo, "tag", ref, cfg["approvers"], home)
             headers = run("git", "cat-file", "tag", ref, cwd=repo).splitlines()[:3]
             require(author != approver and headers == [f"object {revision}", "type commit", f"tag {tag}"],
                     "Promotion does not approve this exact revision")
 
 
-def checkout(repo, cfg, requested):
-    source = cfg["repository"]
-    require(re.fullmatch(r"https://github\.com/[\w-]+/[\w.-]+\.git", source)
-            and cfg["channel"] in ("main", "stable"), "Invalid deployment source")
+def checkout(repo, cfg, branch, requested):
+    require(branch in ("main", "testing"), "Invalid deployment branch")
+    require(REVISION.fullmatch(requested) or (branch == "main" and requested == "latest"),
+            "Expected an exact commit ID for a manual test")
+    source = cfg["repository"] if branch == "main" else cfg["testingRepository"]
+    require(source and re.fullmatch(r"https://github\.com/[a-zA-Z0-9_-]+/[a-zA-Z0-9_.-]+\.git", source),
+            "Invalid or disabled deployment source")
     run("git", "init", "-q", repo)
     fetch = ["git", "-c", "http.followRedirects=false", "fetch", "-q", "--no-tags", "--depth=1", source]
-    run(*fetch, "refs/heads/" + cfg["channel"], cwd=repo)
+    run(*fetch, "refs/heads/" + branch, cwd=repo)
     revision = run("git", "rev-parse", "--verify", "FETCH_HEAD^{commit}", cwd=repo)
-    write("attempt.json", {"revision": revision})
-    print(f"Fetched {cfg['channel']} at {revision}")
-    require(requested in ("latest", revision), "Requested revision is not the channel tip")
-    if cfg["channel"] == "stable":
-        tag = f"refs/tags/promote-{revision}"
-        run(*fetch, f"{tag}:{tag}", cwd=repo)
-    authorize(repo, cfg, revision)
+    write("attempt.json", {"branch": branch, "revision": revision})
+    print(f"Fetched {branch} at {revision}")
+    require(requested in ("latest", revision), "Requested revision is not the branch tip")
+    authorize(repo, cfg, branch, revision, fetch)
     run("git", "checkout", "--detach", "-q", revision, cwd=repo)
     for name in ("flake.nix", "flake.lock"):
         require((repo / name).is_file() and not (repo / name).is_symlink(), f"Missing committed {name}")
@@ -106,7 +108,7 @@ def checkout(repo, cfg, requested):
             run("git", "add", "--", dest, cwd=repo)
         require(dest.is_file() and dest.stat().st_size, f"Missing hardware file {name}")
         digest.update(name.encode() + b"\0" + hashlib.sha256(dest.read_bytes()).digest())
-    return dict(revision=revision, hardware=digest.hexdigest())
+    return dict(branch=branch, revision=revision, hardware=digest.hexdigest())
 
 
 def build(repo, target):
@@ -135,44 +137,46 @@ def restore():
     state = read("deployment.json")
     require(state.get("previous"), "No managed generation to restore")
     # Undo a test without depending on the bootloader (the default never changed).
-    temporary = state["status"] == "confirming" and str(PROFILE.resolve()) == state["previous"]
-    activate(state["previous"], "test" if temporary else "switch")
+    if state["status"] == "confirming" and str(PROFILE.resolve()) == state["previous"]:
+        action = "test"
+    elif ((state["status"] == "boot" or state.get("activation") == "boot")
+          and str(CURRENT.resolve()) == state["previous"]):
+        # Cancelling a pending boot should leave the running desktop alone.
+        action = "boot"
+    else:
+        action = "switch"
+    activate(state["previous"], action)
     write("deployment.json", {})
-    record("rolled-back", revision=state["revision"], restored=state["previous"])
+    record("rolled-back", branch=state.get("branch"), revision=state["revision"], restored=state["previous"])
 
 
 def boot_id():
     return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
 
 
-def reboot_if_due(cfg, state):
-    if cfg["autoReboot"] and state["bootId"] == boot_id() and str(CURRENT.resolve()) != state["candidate"]:
-        window = cfg["rebootWindow"]
-        start, end = window["start"], window["end"]
-        if (time.localtime().tm_hour - start) % 24 < (end - start) % 24:
-            run("systemctl", "--no-block", "reboot")
-
-
-def apply(cfg, launcher, requested):
-    write("attempt.json", {"revision": requested})
+def apply(cfg, launcher, branch, requested):
+    write("attempt.json", {"branch": branch, "revision": requested})
     old = read("deployment.json")
     require(old.get("status") != "confirming", "A test is awaiting confirmation")
+    require(old.get("status") != "activating", "An interrupted activation requires rollback")
     with tempfile.TemporaryDirectory(dir=STATE) as folder:
         repo = Path(folder)
-        identity = checkout(repo, cfg, requested)
+        identity = checkout(repo, cfg, branch, requested)
+        same = all(old.get(key) == identity[key] for key in ("revision", "hardware"))
         if old.get("status") == "boot":
             require(str(PROFILE.resolve()) == old["candidate"], "Boot selection changed")
-            require(all(old[k] == v for k, v in identity.items()), "Verify the pending boot first")
-            reboot_if_due(cfg, old)
+            require(same, "Verify or roll back the pending boot first")
             return
         previous = str(CURRENT.resolve(strict=True))
         require(str(PROFILE.resolve(strict=True)) == previous, "Running and boot profiles differ")
-        if old.get("candidate") == previous and all(old[k] == v for k, v in identity.items()):
+        if old.get("candidate") == previous and same:
             record("unchanged", **identity)
             return
         candidate = build(repo, cfg["target"])
 
-    state = dict(**identity, previous=previous, candidate=candidate, bootId=boot_id())
+    state = dict(**identity, previous=previous, candidate=candidate, bootId=boot_id(),
+                 activation=cfg["activation"], status="activating")
+    # Keep one known-good closure rooted even after native GC drops old generations.
     run("nix-env", "--profile", PROFILE.with_name("gitops-previous"), "--set", previous)
     if cfg["requireConfirmation"]:
         # A transient timer keeps the OLD deployment code even if the candidate removes SSH.
@@ -181,8 +185,6 @@ def apply(cfg, launcher, requested):
                      deadline=time.clock_gettime(time.CLOCK_BOOTTIME) + cfg["confirmSeconds"])
         run("systemd-run", "--unit=gitops-expire-" + token, "--timer-property=AccuracySec=1s",
             f"--on-active={cfg['confirmSeconds']}s", launcher, "expire", token)
-    else:
-        state["status"] = cfg["activation"]
     write("deployment.json", state)
     try:
         activate(candidate, "test" if cfg["requireConfirmation"] else cfg["activation"])
@@ -190,13 +192,13 @@ def apply(cfg, launcher, requested):
             health(cfg, candidate)
         if cfg["requireConfirmation"]:
             state["ready"] = time.clock_gettime(time.CLOCK_BOOTTIME)
-            write("deployment.json", state)
+        else:
+            state["status"] = cfg["activation"]
+        write("deployment.json", state)
         record(**state)
     except Exception:
         restore()
         raise
-    if state["status"] == "boot":
-        reboot_if_due(cfg, state)
 
 
 def fresh_ssh(since):
@@ -233,13 +235,14 @@ def main(policy, launcher, action, *args):
         revision = input()
         require(REVISION.fullmatch(revision), "Expected a full Git commit ID")
         if action == "request":
-            run("systemctl", "start", "--no-block", f"gitops@{revision}.service")
+            require(cfg["testingRepository"], "Manual testing is disabled")
+            run("systemctl", "start", "--no-block", f"gitops-testing@{revision}.service")
             return
     if action == "rollback":
         run("systemctl", "start", "--no-block", "gitops-rollback.service")
         return
     with (STATE / "lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | (0 if action == "expire" else fcntl.LOCK_NB))
+        fcntl.flock(lock, fcntl.LOCK_EX | (0 if action in ("expire", "verify-boot") else fcntl.LOCK_NB))
         state = read("deployment.json")
         if action == "apply":
             try:
@@ -257,11 +260,11 @@ def main(policy, launcher, action, *args):
             try:
                 health(cfg, state["candidate"])
             except Exception:
-                record("boot-unhealthy", revision=state["revision"])
+                record("boot-unhealthy", branch=state.get("branch"), revision=state["revision"])
                 raise
             state["status"] = "switch"
             write("deployment.json", state)
-            record("boot-verified", revision=state["revision"])
+            record("boot-verified", branch=state.get("branch"), revision=state["revision"])
 
 
 if __name__ == "__main__":

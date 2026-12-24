@@ -48,17 +48,13 @@
             }
             {
               assertion =
-                !cfg.enable
-                || (
-                  access != null && cfg.requireConfirmation && cfg.channel == "main" && cfg.activation == "switch"
-                );
-              message = "Lab deployments require enrolled SSH and confirmed main switches.";
+                !cfg.enable || (access != null && cfg.requireConfirmation && cfg.activation == "switch");
+              message = "Lab deployments require enrolled SSH and confirmed switches.";
             }
           ];
           users.users.freya.extraGroups = [ "systemd-journal" ];
           gitops = {
-            repository = lib.mkDefault "https://github.com/freya-shiyima/nix.git";
-            channel = "main";
+            testingRepository = lib.mkDefault "https://github.com/alexpado/nix.git";
             activation = "switch";
             requireConfirmation = true;
             hardwareFiles = [
