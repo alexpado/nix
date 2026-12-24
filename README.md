@@ -1,39 +1,20 @@
-# Akio's NixOS Configuration
+# NixOS configurations
 
-This configuration is heavily dependent on `preferences.nix` which, as the name suggest, is my own collection of preferences.
+This repository configures three NixOS machines: `devexmachina`, the main
+workstation; `freya-lab`, a dedicated lab laptop; and `server-test`, a
+headless virtual machine.
 
-Still, it is perfectly fine to use it as-is, but you probably want to change it a bit.
+See the [detailed guide](docs/guide.md) for installation, updates and recovery.
 
-After importing `preferences.nix`, in your `configuration.nix`:
-```nix
+## Optional setup after installation
 
-  preferences = {
-    name  = "your_host_name";
-    tmpfs = true; # Use RAM as /tmp
+On either workstation:
 
-    developer = { # Git config
-      name  = "Your Magnificent Name";
-      email = "yourmail@example.com";
-      keyid = "Your [SC] key id to sign commits";
-    };
+- [Assign workspaces to displays](docs/guide.md#desktop-and-migration-notes).
+  Connect your monitors and run `umbriel outputs` to identify them.
+- [Set up a YubiKey](docs/guide.md#authentication-and-recovery) for login and
+  `sudo`. Run `enroll-auth-key` as `alexpado` without `sudo`.
 
-    yubikey = {
-      enable              = true;
-      lock-when-unplugged = true;
-      luks-disk-uuid      = "5e258dd9-40db-4a0f-aeb2-39d125c4e29b"; # change this to your encrypted disk uuid here
-    };
-
-    docker = {
-      enable        = true;
-      loopback-hack = false; # I'll update the readme later on this. You probably don't need it.
-    };
-
-    virtualisation = {
-      enable = true; # enable / disable virt-manager.
-      allowed-users = [ "alexpado" ];
-    };
-  };
-  
-```
-
-**If you enable yubikey support:** After the first build, execute the `enroll-fido-key` command **as your user** (no sudo, no root) to add your Yubikey to the system.
+On `freya-lab`, you can also [enable private SSH access](docs/guide.md#enroll-private-lab-access)
+and then [set up GitOps deployments](docs/guide.md#gitops-enrollment-and-trust).
+Both are disabled by default.
