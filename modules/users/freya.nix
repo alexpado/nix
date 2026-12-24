@@ -5,7 +5,6 @@
       isNormalUser = true;
       shell = pkgs.zsh;
       packages = with pkgs; [
-        ffmpeg
         opencode
         gh
       ];

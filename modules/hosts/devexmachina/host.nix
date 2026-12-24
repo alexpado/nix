@@ -23,6 +23,7 @@
       intel-graphics
       devexmachina-network
       devexmachina-storage
+      devexmachina-utilities
       ({ pkgs, ... }: {
         networking.hostName = "devexmachina";
         system.stateVersion = "25.05";
@@ -46,7 +47,6 @@
           openFirewall = true;
         };
         users.users.alexpado.packages = with pkgs; [
-          opencode
           godot-mono
           dotnetCorePackages.sdk_8_0
         ];
