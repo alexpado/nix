@@ -14,7 +14,10 @@
     }:
     let
       server = self.nixosConfigurations.server-test.config;
-      workstation = self.nixosConfigurations.devexmachina.config;
+      workstationFixture = self.nixosConfigurations.devexmachina.extendModules {
+        specialArgs.devexmachinaEnrollmentFile = null;
+      };
+      workstation = workstationFixture.config;
       lab = labFixture;
       encrypted =
         (inputs.nixpkgs.lib.nixosSystem {
@@ -55,7 +58,7 @@
         && !(cfg.systemd.timers ? gitops)
         && !lib.any (rule: builtins.elem "freya" rule.users) cfg.security.sudo.extraRules;
       enrolled =
-        (self.nixosConfigurations.devexmachina.extendModules {
+        (workstationFixture.extendModules {
           modules = [
             {
               gitops = {
