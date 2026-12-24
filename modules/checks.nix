@@ -1,11 +1,32 @@
-{ self, lib, ... }:
+{
+  self,
+  inputs,
+  lib,
+  ...
+}:
 {
   perSystem =
-    { pkgs, laptopFixture, ... }:
+    {
+      pkgs,
+      labFixture,
+      system,
+      ...
+    }:
     let
       server = self.nixosConfigurations.server-test.config;
       workstation = self.nixosConfigurations.devexmachina.config;
-      laptop = laptopFixture;
+      lab = labFixture;
+      encrypted =
+        (inputs.nixpkgs.lib.nixosSystem {
+          modules = [
+            inputs.disko.nixosModules.disko
+            (import ../disks/uefi-luks-btrfs.nix { device = "/dev/disk/by-id/virtio-fixture-only"; })
+            {
+              nixpkgs.hostPlatform = system;
+              system.stateVersion = "26.11";
+            }
+          ];
+        }).config;
       isolated =
         cfg:
         cfg.networking.firewall.trustedInterfaces == [ "lo" ]
@@ -13,7 +34,6 @@
         && !(cfg.security.wrappers ? docker-rootlesskit)
         && !(cfg.fileSystems ? "/home/alexpado/Nextcloud")
         && !(cfg.boot.initrd.luks.devices ? ${workstation.fidoUnlock.device})
-        && !(cfg.users.users ? freya)
         && !lib.any (
           entry: entry ? user.signingKey || entry.commit.gpgSign or false
         ) cfg.programs.git.config
@@ -23,7 +43,16 @@
         );
       settings = cfg: cfg.environment.etc."xdg/umbriel/config.toml".source;
       rejectedDisk =
-        device: !(builtins.tryEval (import ../disks/uefi-luks-btrfs.nix { inherit device; })).success;
+        device:
+        lib.all (layout: !(builtins.tryEval (import layout { inherit device; })).success) [
+          ../disks/uefi-luks-btrfs.nix
+          ../disks/uefi-btrfs.nix
+        ];
+      noDeployment =
+        cfg:
+        !(cfg.systemd.services ? "gitops@")
+        && !(cfg.systemd.timers ? gitops)
+        && !lib.any (rule: builtins.elem "freya" rule.users) cfg.security.sudo.extraRules;
     in
     {
       checks = {
@@ -46,8 +75,18 @@
             '';
 
         separation =
-          assert isolated server && isolated laptop;
-          assert laptop.services.upower.enable && workstation.services.upower.enable;
+          assert isolated server && isolated lab;
+          assert lib.all noDeployment [
+            server
+            workstation
+            lab
+          ];
+          assert !(server.users.users ? freya) && !workstation.services.openssh.enable;
+          assert
+            lab.users.users.freya.isNormalUser && !builtins.elem "wheel" lab.users.users.freya.extraGroups;
+          assert !lab.services.openssh.enable && !lab.services.displayManager.autoLogin.enable;
+          assert lab.networking.hostName == "freya-lab" && !lab.gitops.enable;
+          assert lab.services.upower.enable && workstation.services.upower.enable;
           assert !server.services.upower.enable;
           assert !server.services.displayManager.enable && !server.programs.umbriel.enable;
           assert !server.services.greetd.enable && !server.security.pam.services.login.u2f.enable;
@@ -55,22 +94,29 @@
           assert !(server.environment.etc ? "xdg/umbriel/config.toml");
           assert !server.virtualisation.docker.rootless.enable && !(server.users.users ? alexpado);
           assert server.services.openssh.enable && !server.services.openssh.settings.PasswordAuthentication;
-          assert laptop.services.greetd.enable && laptop.programs.umbriel.enable;
-          assert
-            laptop.security.pam.services.login.u2f.enable && laptop.security.pam.services.sudo.u2f.enable;
-          assert laptop.fileSystems."/boot".fsType == "vfat";
-          assert lib.all (mount: laptop.fileSystems.${mount}.fsType == "btrfs") [
-            "/"
-            "/home"
-            "/nix"
-          ];
-          assert builtins.attrNames laptop.boot.initrd.luks.devices == [ "cryptroot" ];
+          assert lab.services.greetd.enable && lab.programs.umbriel.enable;
+          assert lab.security.pam.services.login.u2f.enable && lab.security.pam.services.sudo.u2f.enable;
+          assert lab.fileSystems."/boot".fsType == "vfat";
+          assert lib.all
+            (
+              mount:
+              lab.fileSystems.${mount}.fsType == "btrfs" && encrypted.fileSystems.${mount}.fsType == "btrfs"
+            )
+            [
+              "/"
+              "/home"
+              "/nix"
+            ];
+          assert lab.boot.initrd.luks.devices == { } && !(lab ? fidoUnlock);
+          assert lab.disko.devices.disk.system.content.partitions.system.content.type == "btrfs";
+          assert builtins.attrNames encrypted.boot.initrd.luks.devices == [ "cryptroot" ];
           assert lib.all rejectedDisk [
             ""
             "/dev/vda"
             "/dev/disk/by-id/virtio-fixture-only-part2"
           ];
-          assert laptop.disko.devices.disk.system.content.partitions.system.content.askPassword;
+          assert encrypted.disko.devices.disk.system.content.partitions.system.content.askPassword;
+          assert workstation.boot.initrd.luks.devices ? ${workstation.fidoUnlock.device};
           assert workstation.system.stateVersion == "25.05" && !(workstation ? disko);
           assert lib.any (entry: entry ? user.signingKey) workstation.programs.git.config;
           assert workstation.fileSystems."/home/alexpado/Nextcloud".fsType == "btrfs";
@@ -82,7 +128,7 @@
             {
               nativeBuildInputs = [
                 pkgs.umbriel
-                laptop.system.build.noctalia
+                lab.system.build.noctalia
                 pkgs.python3
               ];
             }
@@ -90,15 +136,15 @@
               export HOME=$TMPDIR/home
               export XDG_CONFIG_HOME=$HOME/.config
               mkdir -p "$XDG_CONFIG_HOME/umbriel"
-              for config in ${settings laptop} ${settings workstation}; do
+              for config in ${settings lab} ${settings workstation}; do
                 cp -f "$config" "$XDG_CONFIG_HOME/umbriel/config.toml"
                 umbriel config validate
               done
               noctalia config validate
-              noctalia plugins lint ${laptop.desktop.turboPlugin}/turbo
-              shell=${laptop.system.build.noctalia.generatedConfig}
+              noctalia plugins lint ${lab.desktop.turboPlugin}/turbo
+              shell=${lab.system.build.noctalia.generatedConfig}
               noctalia theme --theme-json "$shell/palettes/custom.json" --dark > palette.json
-              python ${../tests/desktop.py} ${settings laptop} "$shell"
+              python ${../tests/desktop.py} ${settings lab} "$shell"
               touch "$out"
             '';
 
@@ -112,7 +158,7 @@
           done
           if bash helper 2 || bash helper 1 extra || bash helper; then exit 1; fi
           test "$(cat mock)" = 0
-          cat ${laptop.desktop.turboPlugin}/turbo/widget.luau ${../tests/turbo.luau} > check.luau
+          cat ${lab.desktop.turboPlugin}/turbo/widget.luau ${../tests/turbo.luau} > check.luau
           luau check.luau
           touch "$out"
         '';

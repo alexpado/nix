@@ -6,7 +6,7 @@ The checkout can live anywhere; there is no copy step into `/etc/nixos`.
 
 | Target | Purpose |
 | --- | --- |
-| `lab-laptop` | First install: UEFI, systemd-boot, Disko, Umbriel and Noctalia. Appears only after both laptop input files exist in the Git source. |
+| `freya-lab` | Physical integration lab. UEFI, unencrypted Btrfs, Umbriel and Noctalia. The real output requires both local hardware files in Git's view of the checkout. |
 | `devexmachina` | Existing workstation, state version `25.05`. Uses its own scanned hardware and mounts. Never run Disko here. |
 | `server-test` | Disposable headless QEMU guest with a console, admin account, key-only SSH and nginx. |
 
@@ -16,13 +16,13 @@ The checkout can live anywhere; there is no copy step into `/etc/nixos`.
 git status --short --branch
 nix fmt -- --fail-on-change
 nix flake check --no-build
-nix build --no-link .#checks.x86_64-linux.{bootstrap,desktop,separation,turbo}
-nix build --no-link .#checks.x86_64-linux.{server-vm,workstation-vm} -L
-nix build --no-link .#checks.x86_64-linux.laptop-fixture
+nix build --no-link .#checks.x86_64-linux.{bootstrap,desktop,separation,turbo,gitops}
+nix build --no-link .#checks.x86_64-linux.{server-vm,workstation-vm,gitops-vm} -L
+nix build --no-link .#checks.x86_64-linux.freya-lab-fixture
 nix build --no-link .#nixosConfigurations.devexmachina.config.system.build.toplevel
 ```
 
-`nix flake check -L` runs all flake checks, including the full laptop fixture
+`nix flake check -L` runs all flake checks, including the full lab fixture
 and KVM tests. The bootstrap check runs ShellCheck and simulates device discovery,
 confirmation, scan failures and rollback in a disposable Git repository.
 The desktop check runs the pinned Umbriel and Noctalia validators,
@@ -45,12 +45,20 @@ This VM alone has console autologin and passwordless sudo for `admin`. Run
 manual SSH, add your own **public** key to `~/.ssh/authorized_keys` in the
 guest and arrange QEMU port forwarding. Never use this VM as a production host.
 
-## First install: spare laptop only
+## Reinstall freya-lab
+
+The lab cold boots to the greeter without a disk passphrase. **All lab data
+is readable with physical disk access.** Use fresh, lab-only profiles. Keep
+personal SSH and signing keys, browser sync, VPN profiles, production secrets
+and personal data off the lab. The local `alexpado` desktop account needs a
+distinct password. SSH and deployments are initially disabled.
 
 ### 1. Prepare the checkout on the installer
 
-**Already installed?** Use [hardware file recovery](#recover-missing-laptop-hardware-files)
-instead. For a fresh install, back up the laptop and test restoring the backup.
+This replaces the previous encrypted installation, with no in-place conversion.
+For missing files on an already installed **unencrypted** lab use
+[hardware file recovery](#recover-missing-lab-hardware-files) instead.
+Back up the laptop and test restoring the backup.
 Unplug unrelated storage. Boot a recent minimal NixOS ISO in
 UEFI mode with networking. Work in a root shell on the **installer**. Use
 `sudo -i`, then:
@@ -64,8 +72,8 @@ git log -1 --oneline
 ```
 
 Confirm the reviewed revision and keep this shell open. The layout in
-`disks/uefi-luks-btrfs.nix` creates GPT, a 1 GiB FAT32 ESP at `/boot`, and
-LUKS2 (`cryptroot`) covering the remainder. Btrfs inside holds `@root`,
+`disks/uefi-btrfs.nix` creates GPT, a 1 GiB FAT32 ESP at `/boot`, and
+plain Btrfs on the remaining partition. The subvolumes are `@root`,
 `@home` and `@nix` at `/`, `/home` and `/nix`. They share free space;
 they are not independent backups. There is **no swap or hibernation** in this
 layout. For memory pressure consider `zramSwap.enable = true;` in the host.
@@ -80,15 +88,15 @@ tested resume configuration. Zram cannot hold a hibernation image.
 
 Run as the checkout owner. Outside a root shell only the hardware scan uses
 `sudo`. The script locates the checkout and lists hosts that opt in through
-`installTargets` in their host module. Only `lab-laptop` qualifies, even before
+`installTargets` in their host module. Only `freya-lab` qualifies, even before
 its hardware files exist. Select it, then match the internal SATA or NVMe
 **whole disk** by model, size and `/dev/disk/by-id/` identifier. Check the
 serial against `lsblk` and the physical drive. Stop if anything is ambiguous.
 
 Confirm the disk, then approve each existing file replacement separately.
 Bootstrap scans hardware without filesystems, uses the locked nixpkgs release
-for the initial `stateVersion`, and stages only `hardware/lab-laptop.nix` and
-`hardware/lab-laptop-inputs.nix`. It prints the remaining commands for manual
+for the initial `stateVersion`, and stages only `hardware/freya-lab.nix` and
+`hardware/freya-lab-inputs.nix`. It prints the remaining commands for manual
 review. It does not provision disks, install, activate, reboot, commit or push.
 Continue at **Validate both files** below.
 
@@ -112,8 +120,8 @@ Stop unless the machine is x86_64 UEFI and the disk identity is certain.
 Back up existing files before replacing them.
 
 ```sh
-nixos-generate-config --show-hardware-config --no-filesystems > hardware/lab-laptop.nix
-cat hardware/lab-laptop.nix
+nixos-generate-config --show-hardware-config --no-filesystems > hardware/freya-lab.nix
+cat hardware/freya-lab.nix
 nix eval --raw --inputs-from . nixpkgs#lib.trivial.release
 ```
 
@@ -121,7 +129,7 @@ Keep the platform, firmware/CPU selection, drivers and initrd modules. Review
 the scan for live-ISO artifacts. Remove any `fileSystems`, `swapDevices` and
 `boot.initrd.luks.devices` definitions that would duplicate Disko.
 
-Create `hardware/lab-laptop-inputs.nix`. Replace both placeholders. Use the
+Create `hardware/freya-lab-inputs.nix`. Replace both placeholders. Use the
 release of the NixOS system being installed (the pinned release above for
 this flake), not the ISO's version. Keep it fixed after installation.
 
@@ -130,11 +138,11 @@ this flake), not the ISO's version. Keep it fixed after installation.
   device = "<verified whole-disk /dev/disk/by-id/ path>";
   stateVersion = "<initial release, YY.MM>";
   outputs = { };
-  fido = false;
 }
 ```
 
-Stage the two reviewed files with `git add hardware/lab-laptop{,-inputs}.nix`.
+Stage the two reviewed files with `git add hardware/freya-lab{,-inputs}.nix`.
+Keep them local; never include them in a public commit.
 
 #### Validate both files
 
@@ -142,20 +150,20 @@ Use the same files on the builder and installer. Review the scan for live-ISO
 artifacts, confirm the disk and inspect the Disko dry-run before proceeding:
 
 ```sh
-git diff --cached -- hardware/lab-laptop{,-inputs}.nix
-nix flake check --no-build
-nix eval --raw .#nixosConfigurations.lab-laptop.config.disko.devices.disk.system.device
-nix eval --json .#nixosConfigurations.lab-laptop.config.fileSystems
-nix eval --json .#nixosConfigurations.lab-laptop.config.boot.initrd.luks.devices
-nix eval .#nixosConfigurations.lab-laptop.config.boot.loader.systemd-boot.enable
-nix run .#disko -- --dry-run --mode destroy,format,mount --flake .#lab-laptop
+git diff --cached -- hardware/freya-lab{,-inputs}.nix
+nix flake check --no-update-lock-file --no-build
+nix eval --raw .#nixosConfigurations.freya-lab.config.disko.devices.disk.system.device
+nix eval --json .#nixosConfigurations.freya-lab.config.fileSystems
+nix eval --json .#nixosConfigurations.freya-lab.config.boot.initrd.luks.devices | jq -e '. == {}'
+nix eval .#nixosConfigurations.freya-lab.config.boot.loader.systemd-boot.enable
+nix run .#disko -- --dry-run --mode destroy,format,mount --flake .#freya-lab
 ```
 
 Build the **real** configuration on a builder with enough free space before
 erasing anything (the live ISO's RAM-backed store may be too small):
 
 ```sh
-nix build --no-link .#nixosConfigurations.lab-laptop.config.system.build.toplevel
+nix build --no-link .#nixosConfigurations.freya-lab.config.system.build.toplevel
 ```
 
 ### 3. Provision once and install
@@ -163,7 +171,7 @@ nix build --no-link .#nixosConfigurations.lab-laptop.config.system.build.topleve
 On the installer, inspect the evaluated path again immediately before use:
 
 ```sh
-disk=$(nix eval --raw .#nixosConfigurations.lab-laptop.config.disko.devices.disk.system.device)
+disk=$(nix eval --raw .#nixosConfigurations.freya-lab.config.disko.devices.disk.system.device)
 printf 'Selected: %s\n' "$disk"
 readlink -e "$disk"
 lsblk -o NAME,PATH,SIZE,MODEL,SERIAL,TRAN,TYPE,MOUNTPOINTS "$disk"
@@ -172,19 +180,19 @@ test "$(lsblk -dnro TYPE "$disk")" = disk
 
 **The next command erases the entire selected disk.** Stop on any failed
 check, unexpected mount or mismatch with the physical serial/model/capacity.
-Use a strong interactive LUKS passphrase and keep an offline recovery copy.
+Only Akio should issue this command on the installer, after reviewing the dry-run.
 
 ```sh
-nix run .#disko -- --mode destroy,format,mount --flake .#lab-laptop
+nix run .#disko -- --mode destroy,format,mount --flake .#freya-lab
 findmnt -R /mnt
 lsblk -f "$disk"
 ```
 
 Confirm `/mnt`, `/mnt/home` and `/mnt/nix` are the expected Btrfs subvolumes
-on the unlocked device and `/mnt/boot` is the ESP. Only then install:
+on the second partition and `/mnt/boot` is the ESP. Only then install:
 
 ```sh
-nixos-install --flake .#lab-laptop
+nixos-install --flake .#freya-lab
 nixos-enter --root /mnt -c 'passwd alexpado'
 ```
 
@@ -204,18 +212,20 @@ From the installer checkout, copy into a **new** directory, including `.git`
 findmnt --mountpoint /mnt/home
 mkdir /mnt/home/alexpado/nix && cp -a . /mnt/home/alexpado/nix/
 nixos-enter --root /mnt -c 'chown -R alexpado:users /home/alexpado/nix'
-for file in flake.lock hardware/lab-laptop{,-inputs}.nix; do
+for file in flake.lock hardware/freya-lab{,-inputs}.nix; do
   cmp "$file" "/mnt/home/alexpado/nix/$file" || break
 done
-nixos-enter --root /mnt -c 'su - alexpado -c "cd ~/nix && git status --short && git ls-files --error-unmatch flake.lock hardware/lab-laptop.nix hardware/lab-laptop-inputs.nix"'
+nixos-enter --root /mnt -c 'su - alexpado -c "cd ~/nix && git status --short && git ls-files --error-unmatch flake.lock hardware/freya-lab.nix hardware/freya-lab-inputs.nix"'
 ```
 
 Confirm all three paths are listed and keep a separate private backup.
-Shut down, remove the ISO and cold boot. Test passphrase unlock,
-console login (Ctrl+Alt+F3), `sudo -v` and the Umbriel session **before**
-adding token-based unlock.
+Shut down, remove the ISO and cold boot. Confirm the greeter appears without
+intervention, test console login (Ctrl+Alt+F3), `sudo -v` and Umbriel, then
+check `hostname`, `findmnt -t btrfs` and `git -C ~/nix status --short`.
+Set up networking for the lab **before login**, using a dedicated management
+link or lab-only network. Confirm it reconnects on a second cold boot.
 
-### Recover missing laptop hardware files
+### Recover missing lab hardware files
 
 On the **running installed laptop**, restore the original checkout and lock
 from backup if possible. Otherwise clone the fork, check out the revision used
@@ -224,37 +234,242 @@ run bootstrap, Disko, formatting or installation commands for this repair.
 
 ```sh
 findmnt --mountpoint /
-sudo cryptsetup status cryptroot
+findmnt -t btrfs
 lsblk -o NAME,PATH,SIZE,MODEL,SERIAL,TYPE,FSTYPE,MOUNTPOINTS
 ls -l /dev/disk/by-id/
-sudo nixos-generate-config --show-hardware-config --no-filesystems > hardware/lab-laptop.nix.new
-cat hardware/lab-laptop.nix.new
+sudo nixos-generate-config --show-hardware-config --no-filesystems > hardware/freya-lab.nix.new
+cat hardware/freya-lab.nix.new
 ```
 
 Check the scan for the correct platform and drivers and no `fileSystems`,
 `swapDevices` or `boot.initrd.luks.devices`. If the scan was lost, move the
-reviewed file into place with `mv -i hardware/lab-laptop.nix{.new,}`.
-Trace `cryptroot` back through its LUKS partition to the **parent disk**.
+reviewed file into place with `mv -i hardware/freya-lab.nix{.new,}`.
+Trace the mounted Btrfs partition to its **parent disk**.
 Verify the existing whole-disk by-id link with `readlink -e`. If needed,
-recreate `hardware/lab-laptop-inputs.nix` using the manual template above,
+recreate `hardware/freya-lab-inputs.nix` using the manual template above,
 that disk identity and the **original** `stateVersion` from installation
 records or backup. The current OS or updated lock may report a different
-release. Stop if uncertain. Restore any custom output mappings and FIDO setting.
+release. Stop if uncertain. Restore custom outputs and, if enrolled, compare
+against the reviewed copies in `/etc/gitops/hardware` before enabling access.
 
 ```sh
-git add -- hardware/lab-laptop{,-inputs}.nix
-git diff --cached -- hardware/lab-laptop{,-inputs}.nix
+git add -- hardware/freya-lab{,-inputs}.nix
+git diff --cached -- hardware/freya-lab{,-inputs}.nix
 nix flake check --no-build
-nix eval --raw .#nixosConfigurations.lab-laptop.config.system.stateVersion
-nix eval --raw .#nixosConfigurations.lab-laptop.config.disko.devices.disk.system.device
-nix eval --json .#nixosConfigurations.lab-laptop.config.fileSystems
-nix eval --json .#nixosConfigurations.lab-laptop.config.boot.initrd.luks.devices
-nixos-rebuild build --flake .#lab-laptop
+nix eval --raw .#nixosConfigurations.freya-lab.config.system.stateVersion
+nix eval --raw .#nixosConfigurations.freya-lab.config.disko.devices.disk.system.device
+nix eval --json .#nixosConfigurations.freya-lab.config.fileSystems
+nix eval --json .#nixosConfigurations.freya-lab.config.boot.initrd.luks.devices | jq -e '. == {}'
+nixos-rebuild build --flake .#freya-lab
 ```
 
-Compare the evaluated layout with the running mounts and encryption mapping.
-Once verified, run `sudo nixos-rebuild boot --flake .#lab-laptop` and back
+Compare the evaluated layout with the running mounts.
+Once verified, run `sudo nixos-rebuild boot --flake .#freya-lab` and back
 up the recovered checkout privately before rebooting.
+
+## Enroll private lab access
+
+These are separate, optional steps **after** the local installation. No
+network, client key, deployment signer or stable approval is pre-enrolled.
+Keep the console available while testing. Reserve private IPv4 addresses for
+both endpoints on the management network. Do not forward SSH from the WAN.
+
+1. On the OpenCode machine, as `freya`, create a dedicated Ed25519 key if
+   needed (`ssh-keygen -t ed25519 -f ~/.ssh/freya-lab`). Keep its private
+   half there. Transfer just the `.pub` file over a trusted channel. Compare
+   `ssh-keygen -lf` output on both machines.
+2. On the lab as the local administrator, from `~/nix`, install the one
+   approved public key (substitute the actual source path):
+
+   ```sh
+   sudo install -d -o root -g root -m 755 /etc/freya-lab
+   sudo install -o root -g root -m 644 /path/to/freya-lab.pub /etc/freya-lab/authorized_keys
+   ip -br -4 addr
+   ```
+
+3. Add this attribute **inside** the existing `hardware/freya-lab-inputs.nix`
+   set. Replace all placeholders; the address must already be configured on
+   that interface. `client` is the OpenCode machine's source address as seen
+   by the lab. Only RFC 1918 addresses are accepted.
+
+   ```nix
+   access = {
+     interface = "<management interface>";
+     address = "<lab IPv4>";
+     client = "<client IPv4>";
+   };
+   ```
+
+   ```sh
+   git add -- hardware/freya-lab-inputs.nix
+   git diff --cached -- hardware/freya-lab-inputs.nix
+   sudo nixos-rebuild switch --flake .#freya-lab
+   systemctl is-active sshd
+   sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+   ```
+
+   SSH binds only to the selected address, with the firewall port opened on
+   that interface. Only `freya` from the selected client may use the root-owned
+   key file. No password, root login, forwarding or user-managed authorized
+   keys. An absent or invalid key file prevents SSH startup.
+4. On the client, configure an SSH alias `freya-lab` with `HostName` set to
+   the reserved address, `User freya`, `IdentityFile ~/.ssh/freya-lab` and
+   `IdentitiesOnly yes`. Run `ssh -o StrictHostKeyChecking=ask freya-lab id`
+   and compare the host fingerprint with the **console** before accepting.
+   After a reinstall, verify the replacement before changing known hosts.
+   Use `StrictHostKeyChecking=yes` thereafter. Reboot and check access from a
+   fresh connection without a graphical login.
+
+`freya` has a shell, build tools and journal access. Use an independent
+checkout under `/home/freya` for development. Do not give the account
+`wheel`, Nix trusted-user status or personal credentials. The local desktop
+remains password protected. To revoke access, remove `access` and `deployment`
+from the local inputs, rebuild at the console, terminate existing sessions
+and remove the authorized key.
+
+## GitOps enrollment and trust
+
+**Activation of arbitrary NixOS code is root-equivalent.** Trusting a signer
+for this lab grants deliberate administrative power. The three lab sudo
+actions request a specific revision, confirm it or restore the saved generation.
+They cannot supply a repository, host, command or system path. The signing and
+access policies must be reviewed as carefully as the deployed code.
+
+1. Obtain the permitted developer's **public OpenPGP certificate** and check
+   its full primary fingerprint independently. On the signing machine export
+   only public material with `gpg --armor --export "$fingerprint" > trusted.asc`.
+   Transfer that file to the lab. For multiple identities include all required
+   certificates in the export. Keep the public keyring current, including
+   expiry and revocation updates.
+2. Add the following next to `access` in the local lab inputs, substituting
+   the verified uppercase 40-hex primary fingerprint:
+
+   ```nix
+   deployment = {
+     enable = true;
+     trustedSigners = [ "<developer fingerprint>" ];
+   };
+   ```
+
+3. At the lab console review the **entire** scan, inputs and public checkout,
+   then install root-owned copies. Never put secrets in Nix inputs: they enter
+   the readable Nix store. Keep private machine identifiers off the public remote.
+
+   ```sh
+   cd ~/nix
+   git add -- hardware/freya-lab{,-inputs}.nix
+   git status --short --branch
+   git diff --cached -- hardware
+   nix flake check --no-update-lock-file --no-build
+   sudo install -d -m 700 /etc/gitops /etc/gitops/hardware
+   sudo install -m 600 /path/to/trusted.asc /etc/gitops/trusted.asc
+   sudo install -m 600 hardware/freya-lab{,-inputs}.nix /etc/gitops/hardware/
+   sudo nixos-rebuild switch --flake .#freya-lab
+   sudo -l -U freya
+   ```
+
+   Repeat review and installation of local copies whenever host inputs change.
+   The signed public commit authenticates shared code; the administrator
+   approves local files separately. The service records their combined digest.
+   A second private flake is unnecessary while those inputs are managed locally.
+
+### Pull policy and promotion
+
+`self.nixosModules.gitops` is opt-in. The lab selects `main`, `switch` and
+explicit SSH confirmation, with no scheduled pulls. `devexmachina` remains
+manual; its proposed policy is `stable` plus `boot`, pending separate approval.
+`server-test` has no deployment automation.
+
+For a future opted-in host import `gitops` alongside the existing profile.
+Set `gitops.enable`, `repository` (canonical public GitHub HTTPS `.git` URL),
+`trustedSigners`, `approvers` for stable, `hardwareFiles` (filenames within
+`hardware/`), and `healthUnits`. `target` defaults to and must match the host
+name. Defaults are `channel = "stable"`, `activation = "boot"`, `schedule = null`
+and `autoReboot = false`. Set `schedule` to a systemd `OnCalendar` expression
+for periodic pulls. A local administrator can trigger the same path with
+`sudo systemctl start gitops@latest.service`. Automatic reboot requires `boot`
+and `rebootWindow = { start = 2; end = 4; };` or another explicit local-hour
+window. The end hour is exclusive. A later pull of the same pending revision
+can retry within the window. An unconfirmed lab test cannot run on a schedule.
+
+Each pull uses a locked, disposable checkout under `/var/lib/gitops`. The
+channel tip must match any explicitly requested SHA and carry a valid allowed
+OpenPGP signature. Required hardware files must be present in Git or supplied
+from `/etc/gitops/hardware`, never both. The service evaluates the hostname
+and builds the system with lock updates disabled. It skips unchanged successful
+revision/input pairs. It never runs Disko, installs a system or updates inputs.
+Systemd runs the checks and native NixOS generation tools perform activation.
+The standard upgrade service does not enforce this signing policy; deploy-rs
+offers reconnect rollback but its usual push path would add another authority.
+
+- **Development:** protect `main` against force-pushes and deletion. Require
+  signed commits, review and passing checks. Signing alone never promotes.
+- **Stable:** separately authorize a release reviewer with a distinct key.
+  Protect `stable` against deletion, force-pushes and arbitrary writes. Require
+  review and passing checks on the exact candidate. Restrict creation of
+  `promote-*` tags to release reviewers, disallow edits/deletions and remove
+  bypasses. Configure these GitHub rules before enabling stable. After explicit
+  approval of the tested full SHA, the reviewer signs an annotated tag:
+
+  ```sh
+  git verify-commit "$revision"
+  git tag -s -u "$approver" -m "Approve $revision for stable" "promote-$revision" "$revision"
+  git push --atomic origin "$revision:refs/heads/stable" "refs/tags/promote-$revision"
+  ```
+
+  Use the authorized promotion workflow and a fast-forward only. A merge or
+  squash producing another SHA needs fresh validation and approval. The host
+  checks the signed tag's internal name, direct commit target and independent
+  approver fingerprint. A missing branch, tag or credential fails closed.
+
+### Run a physical test
+
+1. In a separate development checkout prepare the change, run the checks and
+   builds above, review and publish the signed commit through the usual approval
+   process. Verify `git rev-parse HEAD` matches `git ls-remote origin refs/heads/main`.
+2. From the enrolled client, in Bash:
+
+   ```sh
+   revision=$(git rev-parse HEAD)
+   lab=(ssh -S none -o StrictHostKeyChecking=yes -o BatchMode=yes freya-lab)
+   admin='sudo -n /run/current-system/sw/bin/gitops'
+   printf '%s\n' "$revision" | "${lab[@]}" "$admin request"
+   "${lab[@]}" "journalctl -b -u gitops@$revision.service --no-pager -n 50"
+   ```
+
+   The request queues a service. Wait for `confirming` with the exact SHA,
+   or inspect `failed`/`unchanged`. A test first arms an independent rollback
+   timer, then uses `switch-to-configuration test` without changing the boot
+   default. The timer starts **before activation**, normally for five minutes.
+3. Open **new, non-multiplexed connections** to check reachability and health:
+
+   ```sh
+   "${lab[@]}" 'hostname; systemctl is-active sshd NetworkManager greetd; systemctl --failed'
+   "${lab[@]}" 'journalctl -b -u sshd -u NetworkManager -u greetd --no-pager -n 60'
+   "${lab[@]}" 'umbriel config validate && noctalia config validate'
+   ```
+
+   Confirm only if the expected host and all checks pass. Use a new connection
+   after readiness; confirmation persists the tested generation for boot.
+
+   ```sh
+   printf '%s\n' "$revision" | "${lab[@]}" "$admin confirm"
+   ```
+
+   If anything fails, **instead** run `"${lab[@]}" "$admin rollback"` or
+   leave the test unconfirmed. When SSH breaks the host-local timer restores
+   the previous system. Reconnect and verify. Check `journalctl -b -u 'gitops*'`
+   and, at the console, `sudo cat /var/lib/gitops/result.json`. An explicit
+   rollback also works after confirmation. A kernel hang, bad boot or lost
+   network may still require console recovery via the previous boot entry.
+   `boot` deployments are pending until the next boot and service health check;
+   investigate `boot-unhealthy` locally before further deployment.
+4. Report the full SHA, input digest, activation/rollback status, checks run
+   and remaining observations. Over SSH, validators test configuration only.
+   In an active lab session check Umbriel outputs, Noctalia, session logs
+   (`journalctl --user -b`), notifications and shortcuts. Ask a person to check
+   actual rendering, audio quality, charging, lid, external displays, USB,
+   YubiKey touch and cold boot. Do not infer these from unit status.
 
 ## Authentication and recovery
 
@@ -268,19 +483,13 @@ up the recovered checkout privately before rebooting.
   empty to start PAM, then touch the mapped key. PAM still requires a valid
   credential. Removing a Yubico USB device requests a session
   lock. The `yubikey`, `lock-on-removal` and `fido-unlock` imports are independent.
-- Optional laptop disk unlock: identify the actual **LUKS partition** using
-  `lsblk -f` and `sudo cryptsetup status cryptroot`. Confirm its UUID with
-  `sudo cryptsetup luksUUID /dev/disk/by-id/<verified-partition>` (substitute
-  the path first). With a working passphrase and an offline backup, run
-  `sudo systemd-cryptenroll --fido2-device=auto /dev/disk/by-uuid/<verified-LUKS-UUID>`.
-  Retain the passphrase slot. Set `fido = true;` in the laptop inputs, rebuild
-  for the next boot and test both unlock methods. Enrolling U2F for PAM does
-  not enroll the LUKS device.
+- `disks/uefi-luks-btrfs.nix` retains LUKS2 for encrypted hosts. The lab has
+  no disk-unlock input; PAM authentication is independent of disk encryption.
 - For a broken desktop, use a TTY, `journalctl -b -u greetd` and
   `journalctl --user -b -u umbriel`. Boot a previous generation from the
   systemd-boot menu or run `sudo nixos-rebuild switch --rollback`.
   For an unbootable laptop, boot the ISO, verify the disk again, then use
-  **mount only**: `nix run .#disko -- --mode mount --flake .#lab-laptop`.
+  **mount only**: `nix run .#disko -- --mode mount --flake .#freya-lab`.
   Check `findmnt -R /mnt`, then `nixos-enter --root /mnt` for repairs or
   reinstall the known-good flake on the mounted filesystems. Generation
   rollback cannot undo formatting, lost keys or changes to home data.
@@ -292,8 +501,8 @@ and charging status. Noctalia provides the bar, notifications,
 wallpaper picker, launcher, lock and polkit prompts. GNOME Keyring provides
 Secret Service. Use Seahorse to make **Login** the default collection. A
 password login can unlock it via PAM; a token-only login may require manual
-keyring unlock. Restore personal signing keys privately and verify `gpg -K`
-before signing. Noctalia GUI overrides in `~/.local/state/noctalia/settings.toml`
+keyring unlock. Personal signing and sync belong on `devexmachina` only.
+Noctalia GUI overrides in `~/.local/state/noctalia/settings.toml`
 take precedence; a user `~/.config/umbriel/config.toml` shadows system defaults.
 
 | Super + | Action |
@@ -313,7 +522,7 @@ reported identities in the laptop inputs (`desktop.outputs` on devexmachina).
 Named workspaces fall back to a live display when unplugged and return to
 their `home_output` on reconnect. No display picker or fixed modes are needed.
 
-Import a private WireGuard profile from outside the checkout with
+On `devexmachina` only, import a private WireGuard profile from outside the checkout with
 `sudo nmcli connection import type wireguard file /private/path/wg0.conf`.
 Restrict the original file to its owner. Review allowed IPs, DNS, autoconnect
 and secret storage in NetworkManager. Use Noctalia's Network tab to toggle
@@ -381,7 +590,7 @@ extend isolation checks and build the new output before deployment.
 
 ## Physical acceptance checklist
 
-- [ ] Cold boot, passphrase and optional FIDO2, console/password recovery,
+- [ ] Unattended lab cold boot (disk unlock only on encrypted hosts), console/password recovery,
       graphical login, sudo, polkit, key removal, lock and unlock.
 - [ ] `umbriel config validate`, `noctalia config validate`, one shell,
       US International, French formats, split toggle, all digit and move keys.

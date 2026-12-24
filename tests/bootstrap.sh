@@ -13,11 +13,11 @@ mkdir "$repo"/{scripts,hardware}
 cp "$script" "$repo/scripts/bootstrap.sh"
 touch "$repo/flake.lock" "$repo/unrelated"
 cd "$work"
-scan=hardware/lab-laptop.nix
-inputs=hardware/lab-laptop-inputs.nix
+scan=hardware/freya-lab.nix
+inputs=hardware/freya-lab-inputs.nix
 nvme=/dev/disk/by-id/nvme-eui.test
 export nvme
-jq -e 'keys == ["lab-laptop"]' "$targets" >/dev/null
+jq -e 'keys == ["freya-lab"] and .["freya-lab"].layout == "uefi-btrfs"' "$targets" >/dev/null
 
 unexpected() {
     echo "$*" >> "$work/unexpected"
@@ -139,6 +139,6 @@ grep -Fq 'BEFORE REBOOT' output
 [[ $(git -C "$repo" diff --cached --name-only) == "$inputs"$'\n'"$scan" ]]
 nix-instantiate --eval --strict --json "$repo/$inputs" |
     jq -e --arg device "$nvme" --slurpfile targets "$targets" \
-        '. == {device:$device, stateVersion:$targets[0]["lab-laptop"].stateVersion, outputs:{}, fido:false}'
+        '. == {device:$device, stateVersion:$targets[0]["freya-lab"].stateVersion, outputs:{}}'
 run 0 $'1\n2\ny\ny\ny'
 grep -Fq '/dev/disk/by-id/ata-test' "$repo/$inputs"

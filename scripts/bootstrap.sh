@@ -188,7 +188,7 @@ Review the staged files and validate from the repository root:
   git diff --cached -- ${paths[*]}
   nix flake check --no-build
   nix eval --json .#nixosConfigurations.$host.config.fileSystems
-  nix eval --json .#nixosConfigurations.$host.config.boot.initrd.luks.devices
+  nix eval --json .#nixosConfigurations.$host.config.disko.devices.disk.system.content.partitions.system.content.type
   nix eval --raw .#nixosConfigurations.$host.config.disko.devices.disk.system.device
   nix run .#disko -- --dry-run --mode destroy,format,mount --flake .#$host
   lsblk -o NAME,MODEL,SERIAL,SIZE,TYPE,MOUNTPOINTS $device

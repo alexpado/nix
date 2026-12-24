@@ -5,36 +5,34 @@
   ...
 }:
 let
-  name = "lab-laptop";
-  layout = "uefi-luks-btrfs";
+  name = "freya-lab";
+  layout = "uefi-btrfs";
   hardware = ../../../hardware + "/${name}.nix";
   selection = ../../../hardware + "/${name}-inputs.nix";
-  defaults = {
-    outputs = { };
-    fido = false;
-  };
-  laptop =
+  defaults.outputs = { };
+  lab =
     {
       device,
       stateVersion,
       outputs ? defaults.outputs,
-      fido ? defaults.fido,
+      access ? null,
+      deployment ? { },
     }:
     assert lib.assertMsg (
       builtins.match "[0-9]{2}\\.(05|11)" stateVersion != null
-    ) "Set the laptop's initial stateVersion to the installed release (YY.MM).";
+    ) "Set the lab's initial stateVersion to the installed release (YY.MM).";
     {
       imports = [
         self.nixosModules.${name}
         inputs.disko.nixosModules.disko
         (import (../../../disks + "/${layout}.nix") { inherit device; })
-      ]
-      ++ lib.optional fido self.nixosModules.fido-unlock;
+      ];
       config = {
         system.stateVersion = stateVersion;
         desktop.outputs = outputs;
-      }
-      // lib.optionalAttrs fido { fidoUnlock.device = "cryptroot"; };
+        labAccess = access;
+        gitops = deployment;
+      };
     };
 in
 {
@@ -49,6 +47,7 @@ in
     imports = with self.nixosModules; [
       workstation
       alexpado
+      lab-access
       development
       apps
       firefox
@@ -74,8 +73,7 @@ in
         ${name} = inputs.nixpkgs.lib.nixosSystem {
           modules = [
             hardware
-            (laptop (import selection))
-            self.nixosModules.signing
+            (lab (import selection))
           ];
         };
       };
@@ -86,7 +84,7 @@ in
       fixture = inputs.nixpkgs.lib.nixosSystem {
         modules = [
           { nixpkgs.hostPlatform = system; }
-          (laptop {
+          (lab {
             device = "/dev/disk/by-id/virtio-fixture-only";
             stateVersion = "26.11";
             outputs = {
@@ -99,7 +97,7 @@ in
       };
     in
     {
-      checks.laptop-fixture = fixture.config.system.build.toplevel;
-      _module.args.laptopFixture = fixture.config;
+      checks.freya-lab-fixture = fixture.config.system.build.toplevel;
+      _module.args.labFixture = fixture.config;
     };
 }
