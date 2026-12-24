@@ -31,6 +31,14 @@
             outline_variant = "#48606a";
             hover = "#30424b";
             on_hover = bright.white;
+            terminal = {
+              inherit (midnight) normal bright background;
+              foreground = midnight.normal.white;
+              cursor = midnight.normal.cyan;
+              cursor_text = midnight.background;
+              selection_fg = midnight.background;
+              selection_bg = midnight.normal.cyan;
+            };
           };
         };
         settings = {
