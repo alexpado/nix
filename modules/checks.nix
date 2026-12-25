@@ -18,7 +18,7 @@
         specialArgs.devexmachinaEnrollmentFile = null;
       };
       workstation = workstationFixture.config;
-      lab = labFixture;
+      lab = labFixture.config;
       encrypted =
         (inputs.nixpkgs.lib.nixosSystem {
           modules = [

@@ -55,9 +55,14 @@
           lockscreen = {
             enabled = true;
             lock_before_suspend = true;
-            # Let Enter start the PAM conversation for a token-only unlock.
-            allow_empty_password = config.security.pam.services.login.u2f.enable;
+            # Let Enter start PAM for a token-only unlock under the legacy policy.
+            allow_empty_password =
+              !(config.workstationMfa.enable or false) && config.security.pam.services.login.u2f.enable;
             transition = [ ];
+          }
+          // lib.optionalAttrs (config.workstationMfa.enable or false) {
+            fingerprint = false;
+            grace_period_seconds = 0;
           };
           wallpaper = {
             enabled = true;
