@@ -51,6 +51,7 @@
           godot-mono
           dotnetCorePackages.sdk_8_0
         ];
+        workstationMfa.enable = true;
       })
     ];
   };
