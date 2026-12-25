@@ -13,7 +13,10 @@ assert desktop["general"]["autostart"] == ["noctalia"]
 assert shell["shell"]["polkit_agent"]
 assert shell["widget"]["network"]["vpn_status"] == "both"
 assert "network" in shell["bar"]["default"]["end"]
-assert "turbo" in shell["bar"]["default"]["end"]
+assert any(
+    "turbo" in shell["bar"]["default"].get(region, [])
+    for region in ("start", "center", "end")
+)
 
 homes = {ws["name"]: ws["home_output"] for ws in desktop["workspace"]}
 names = "dashboard discord music console code browsing 7 8 moonlight bitwarden"

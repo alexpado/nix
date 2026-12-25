@@ -1,0 +1,196 @@
+[audio]
+enable_overdrive = true
+
+[bar]
+order = [ "default" ]
+
+    [bar.default]
+    background_opacity = 0.0
+    capsule = true
+    capsule_border = "primary_container"
+    capsule_border_width = 2.0
+    capsule_fill = "surface_container_low"
+    capsule_padding = 16.0
+    capsule_radius = 8
+    capsule_thickness = 0.9999999813735485
+    center = []
+    concave_edge_corners = false
+    contact_shadow = true
+    end = [ "tray", "notifications", "network", "group:g1", "control-center", "session", "battery", "spacer_2", "clock" ]
+    font_weight = 600
+    hover_highlight = false
+    margin_edge = 8
+    margin_ends = 8
+    padding = 8
+    panel_overlap = 0
+    position = "top"
+    radius = 0
+    shadow = false
+    start = [ "turbo", "workspaces", "spacer_2", "active_window" ]
+    widget_spacing = 4
+
+        [bar.default.dead_zone]
+        click_through = true
+
+        [[bar.default.capsule_group]]
+        accordion = false
+        accordion_direction = "end"
+        border = "primary_container"
+        border_width = 2.0
+        enabled = true
+        fill = "on_primary"
+        id = "g1"
+        members = [ "volume", "audio_visualizer" ]
+        opacity = 1.0
+        padding = 16.0
+
+[battery]
+warning_threshold = 15
+
+[calendar]
+enabled = true
+
+[control_center]
+sidebar = "full"
+sidebar_section = "full"
+width = 800
+
+    [control_center.calendar]
+    show_week_numbers = true
+
+    [[control_center.shortcuts]]
+    type = "wifi"
+
+    [[control_center.shortcuts]]
+    type = "bluetooth"
+
+    [[control_center.shortcuts]]
+    type = "caffeine"
+
+    [[control_center.shortcuts]]
+    type = "nightlight"
+
+    [[control_center.shortcuts]]
+    type = "notification"
+
+[location]
+auto_locate = true
+
+[lockscreen]
+blurred_desktop = true
+enabled = true
+lock_before_suspend = true
+transition = [ "fade" ]
+
+[nightlight]
+enabled = true
+
+[notification]
+enable_daemon = true
+
+[osd]
+background_opacity = 0.9999999776482582
+
+[shell]
+corner_radius_scale = 0.7500000111758709
+external_ip_enabled = true
+panel_anchor_bar = "default"
+polkit_agent = true
+screen_time_enabled = true
+setup_wizard_enabled = false
+umbriel_audio_provider_enabled = true
+
+    [shell.panel]
+    border_width = 0.0
+    control_center_placement = "floating"
+    control_center_position = "top_right"
+    floating_layer = "top"
+
+    [shell.screen_corners]
+    enabled = true
+    size = 16
+
+    [shell.screenshot]
+    remember_last_region = true
+
+    [[shell.session.actions]]
+    action = "lock"
+    countdown_seconds = 0.0
+    enabled = true
+    shortcut = "1"
+    variant = "default"
+
+    [[shell.session.actions]]
+    action = "logout"
+    countdown_seconds = 0.0
+    enabled = true
+    shortcut = "2"
+    variant = "default"
+
+    [[shell.session.actions]]
+    action = "lock_and_suspend"
+    countdown_seconds = 0.0
+    enabled = false
+    shortcut = "3"
+    variant = "default"
+
+    [[shell.session.actions]]
+    action = "reboot"
+    countdown_seconds = 0.0
+    enabled = true
+    shortcut = "4"
+    variant = "default"
+
+    [[shell.session.actions]]
+    action = "shutdown"
+    countdown_seconds = 0.0
+    enabled = true
+    shortcut = "5"
+    variant = "destructive"
+
+[theme]
+builtin = "Noctalia"
+community_palette = "Oxocarbon"
+custom_palette = "custom"
+mode = "dark"
+source = "custom"
+wallpaper_scheme = "m3-content"
+
+    [theme.templates]
+    builtin_ids = [ "alacritty", "btop", "gtk3", "gtk4", "qt", "umbriel" ]
+
+[wallpaper]
+enabled = true
+fill_color = "#1b2327"
+
+[widget.active_window]
+capsule = false
+interactive = false
+
+[widget.audio_visualizer]
+show_when_idle = true
+
+[widget.battery]
+hide_when_plugged = true
+
+[widget.clock]
+capsule = false
+format = "{:%H:%M:%S}"
+
+[widget.network]
+show_label = false
+vpn_status = "both"
+
+[widget.session]
+enabled = false
+
+[widget.spacer_2]
+length = 8
+type = "spacer"
+
+[widget.volume]
+show_label = false
+
+[widget.workspaces]
+capsule = false
+style = "focus_hint"

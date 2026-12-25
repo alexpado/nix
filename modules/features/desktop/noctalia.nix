@@ -10,6 +10,11 @@
     }:
     let
       plugin = config.desktop.turboPlugin;
+
+      defaults = builtins.fromTOML (
+        builtins.readFile ./noctalia-defaults.toml
+      );
+
       shell = inputs.wrapper-modules.wrappers.noctalia.wrap {
         inherit pkgs;
         colors = {
@@ -41,77 +46,44 @@
             };
           };
         };
-        settings = {
-          shell = {
-            polkit_agent = true;
-            setup_wizard_enabled = false;
-          };
-          theme = {
-            source = "custom";
-            custom_palette = "custom";
-            mode = "dark";
-          };
-          notification.enable_daemon = true;
-          lockscreen = {
-            enabled = true;
-            lock_before_suspend = true;
-            # Let Enter start PAM for a token-only unlock under the legacy policy.
-            allow_empty_password =
-              !(config.workstationMfa.enable or false) && config.security.pam.services.login.u2f.enable;
-            transition = [ ];
-          }
-          // lib.optionalAttrs (config.workstationMfa.enable or false) {
-            fingerprint = false;
-            grace_period_seconds = 0;
-          };
-          wallpaper = {
-            enabled = true;
-            fill_color = midnight.background;
-          };
-          bar = {
-            order = [ "default" ];
-            default = {
-              position = "top";
-              start = [
-                "launcher"
-                "workspaces"
-              ];
-              center = [ "clock" ];
-              end = [
-                "tray"
-                "notifications"
-                "network"
-                "volume"
-                "brightness"
-                "battery"
-              ]
-              ++ lib.optional (plugin != null) "turbo"
-              ++ [
-                "control-center"
-                "session"
-              ];
+        settings = lib.recursiveUpdate defaults (
+          {
+            lockscreen = {
+              allow_empty_password =
+                !(config.workstationMfa.enable or false)
+                && config.security.pam.services.login.u2f.enable;
+            }
+            // lib.optionalAttrs (config.workstationMfa.enable or false) {
+              fingerprint = false;
+              grace_period_seconds = 0;
             };
-          };
-          widget = {
-            network.vpn_status = "both";
+
+            wallpaper.default.path =
+              "${../../../assets/wallpapers/wallpaper-05.png}";
+
+            bar.default.start = lib.filter
+              (widget: widget != "turbo" || plugin != null)
+              defaults.bar.default.start;
           }
           // lib.optionalAttrs (plugin != null) {
-            turbo.type = "alexpado/turbo:turbo";
-          };
-        }
-        // lib.optionalAttrs (plugin != null) {
-          plugins = {
-            enabled = [ "alexpado/turbo" ];
-            source = [
-              {
-                name = "system";
-                kind = "path";
-                location = "${plugin}";
-                enabled = true;
-              }
-            ];
-          };
-        };
+            widget.turbo = {
+              type = "alexpado/turbo:turbo";
+              enabled = true;
+            };
+
+            plugins = {
+              enabled = [ "alexpado/turbo" ];
+              source = [
+                {
+                  name = "system";
+                  kind = "path";
+                  location = "${plugin}";
+                  enabled = true;
+                }
+              ];
+            };
+          }
+        );
       };
     in
     {
