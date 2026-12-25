@@ -15,6 +15,38 @@
         builtins.readFile ./noctalia-defaults.toml
       );
 
+
+      startup = pkgs.writeShellApplication {
+        name = "noctalia-start";
+
+        runtimeInputs = with pkgs; [
+          systemd
+          coreutils
+        ];
+
+        text = ''
+          while (( SECONDS < 10 )); do
+           if [[ "$(busctl --user --timeout=1s get-property \
+             org.freedesktop.secrets \
+             /org/freedesktop/secrets/aliases/default \
+             org.freedesktop.Secret.Collection \
+             Locked 2>/dev/null)" == "b false" ]]; then
+
+               echo "Keyring ready after $SECONDS seconds" \
+                 | systemd-cat -t noctalia-startup || true
+
+               exec ${shell}/bin/noctalia
+            fi
+            sleep 0.25
+          done
+
+          echo "Keyring readiness timed out; starting Noctalia anyway" \
+            | systemd-cat -t noctalia-startup || true
+
+          exec ${shell}/bin/noctalia
+        '';
+      };
+
       shell = inputs.wrapper-modules.wrappers.noctalia.wrap {
         inherit pkgs;
         colors = {
@@ -95,7 +127,7 @@
       config = {
         services.upower.enable = true;
         system.build.noctalia = shell;
-        environment.systemPackages = [ shell ];
+        environment.systemPackages = [ shell startup ];
       };
     };
 }

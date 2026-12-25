@@ -86,7 +86,7 @@
       };
       settings = {
         general = {
-          autostart = [ "noctalia" ];
+          autostart = [ "noctalia-start" ];
           show_cheatsheet = false;
           xwayland = true;
         };

@@ -9,7 +9,7 @@ palette = json.loads(Path("palette.json").read_text())
 
 assert palette["primary"] == desktop["colors"]["accent_primary"]
 assert palette["surface"] == desktop["colors"]["background"]
-assert desktop["general"]["autostart"] == ["noctalia"]
+assert desktop["general"]["autostart"] == ["noctalia-start"]
 assert shell["shell"]["polkit_agent"]
 assert shell["widget"]["network"]["vpn_status"] == "both"
 assert "network" in shell["bar"]["default"]["end"]
