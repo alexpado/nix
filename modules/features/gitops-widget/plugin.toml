@@ -1,0 +1,9 @@
+id = "alexpado/gitops"
+name = "GitOps status"
+version = "1.0.0"
+plugin_api = 31
+author = "alexpado"
+
+[[widget]]
+id = "gitops"
+entry = "widget.luau"

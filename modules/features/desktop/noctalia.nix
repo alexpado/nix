@@ -1,4 +1,4 @@
-{ inputs, ... }:
+{ inputs, self, ... }:
 {
   flake.nixosModules.noctalia =
     {
@@ -9,7 +9,15 @@
       ...
     }:
     let
-      plugin = config.desktop.turboPlugin;
+      plugins = config.desktop.localPlugins;
+      pluginNames = builtins.attrNames plugins;
+      pluginId = name: "alexpado/${name}";
+      pluginSource = pkgs.linkFarm "noctalia-local-plugins" (
+        map (name: {
+          inherit name;
+          path = "${plugins.${name}}/${name}";
+        }) pluginNames
+      );
 
       defaults = builtins.fromTOML (
         builtins.readFile ./noctalia-defaults.toml
@@ -94,22 +102,22 @@
               "${../../../assets/wallpapers/wallpaper-05.png}";
 
             bar.default.start = lib.filter
-              (widget: widget != "turbo" || plugin != null)
+              (widget: !(builtins.elem widget [ "turbo" "gitops" ]) || builtins.hasAttr widget plugins)
               defaults.bar.default.start;
           }
-          // lib.optionalAttrs (plugin != null) {
-            widget.turbo = {
-              type = "alexpado/turbo:turbo";
+          // lib.optionalAttrs (plugins != { }) {
+            widget = lib.genAttrs pluginNames (name: {
+              type = "${pluginId name}:${name}";
               enabled = true;
-            };
+            });
 
             plugins = {
-              enabled = [ "alexpado/turbo" ];
-              source = [
+              enabled = lib.unique ((defaults.plugins.enabled or [ ]) ++ map pluginId pluginNames);
+              source = (defaults.plugins.source or [ ]) ++ [
                 {
                   name = "system";
                   kind = "path";
-                  location = "${plugin}";
+                  location = "${pluginSource}";
                   enabled = true;
                 }
               ];
@@ -119,10 +127,12 @@
       };
     in
     {
-      options.desktop.turboPlugin = lib.mkOption {
-        type = lib.types.nullOr lib.types.package;
-        default = null;
-        description = "Local plugin source for the Intel Turbo widget.";
+      imports = [ self.nixosModules.gitops-widget ];
+
+      options.desktop.localPlugins = lib.mkOption {
+        type = lib.types.attrsOf lib.types.package;
+        default = { };
+        description = "Local Noctalia plugin sources, keyed by their name in the alexpado namespace.";
       };
       config = {
         services.upower.enable = true;

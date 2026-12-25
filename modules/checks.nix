@@ -55,7 +55,11 @@
         cfg:
         !(cfg.systemd.services ? "gitops@")
         && !(cfg.systemd.services ? "gitops-testing@")
+        && !(cfg.systemd.services ? gitops-status-local)
+        && !(cfg.systemd.services ? gitops-status-poll)
+        && !(cfg.systemd.paths ? gitops-status-local)
         && !(cfg.systemd.timers ? gitops)
+        && !(cfg.systemd.timers ? gitops-status-poll)
         && !lib.any (rule: builtins.elem "freya" rule.users) cfg.security.sudo.extraRules;
       enrolled =
         (workstationFixture.extendModules {
@@ -200,10 +204,52 @@
                 umbriel config validate
               done
               noctalia config validate
-              noctalia plugins lint ${lab.desktop.turboPlugin}/turbo
+               noctalia plugins lint ${lab.desktop.localPlugins.turbo}/turbo
               shell=${lab.system.build.noctalia.generatedConfig}
               noctalia theme --theme-json "$shell/palettes/custom.json" --dark > palette.json
               python ${../tests/desktop.py} ${settings lab} "$shell"
+              touch "$out"
+            '';
+
+        gitops-status =
+          assert lib.hasInfix "OnCalendar=*:0/15" enrolled.systemd.units."gitops-status-poll.timer".text;
+          assert lib.hasInfix "PathChanged=/run/current-system"
+            enrolled.systemd.units."gitops-status-local.path".text;
+          assert lib.hasInfix "--no-block start gitops-status-local.service"
+            enrolled.systemd.units."gitops@.service".text;
+          assert !(workstation.desktop.localPlugins ? gitops) && !(lab.desktop.localPlugins ? gitops);
+          assert enrolled.security.sudo.extraRules == workstation.security.sudo.extraRules;
+          pkgs.runCommand "gitops-status"
+            {
+              nativeBuildInputs = [
+                pkgs.python3
+                pkgs.luau
+                enrolled.system.build.noctalia
+              ];
+            }
+            ''
+              export HOME=$TMPDIR/home
+              export XDG_CONFIG_HOME=$HOME/.config
+              mkdir -p "$XDG_CONFIG_HOME"
+              python ${../tests/gitops-status.py} ${../scripts/gitops-status.py}
+              cat ${./features/gitops-widget/widget.luau} ${../tests/gitops-widget.luau} > check.luau
+              luau check.luau
+              noctalia config validate
+              python - ${enrolled.system.build.noctalia.generatedConfig}/settings.toml <<'PY'
+              from pathlib import Path
+              import sys
+              import tomllib
+
+              settings = tomllib.loads(Path(sys.argv[1]).read_text())
+              source = next(entry for entry in settings["plugins"]["source"] if entry["name"] == "system")
+              for name in ("turbo", "gitops"):
+                  assert f"alexpado/{name}" in settings["plugins"]["enabled"]
+                  assert settings["widget"][name]["type"] == f"alexpado/{name}:{name}"
+                  assert name in settings["bar"]["default"]["start"]
+                  assert (Path(source["location"]) / name / "plugin.toml").is_file()
+              assert settings["widget"]["network"]["vpn_status"] == "both"
+              PY
+              noctalia plugins lint ${enrolled.desktop.localPlugins.gitops}/gitops
               touch "$out"
             '';
 
@@ -217,7 +263,7 @@
           done
           if bash helper 2 || bash helper 1 extra || bash helper; then exit 1; fi
           test "$(cat mock)" = 0
-          cat ${lab.desktop.turboPlugin}/turbo/widget.luau ${../tests/turbo.luau} > check.luau
+          cat ${lab.desktop.localPlugins.turbo}/turbo/widget.luau ${../tests/turbo.luau} > check.luau
           luau check.luau
           touch "$out"
         '';

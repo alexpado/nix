@@ -21,7 +21,7 @@
               ];
         }
       ];
-      desktop.turboPlugin = pkgs.runCommand "noctalia-plugins" { } ''
+      desktop.localPlugins.turbo = pkgs.runCommand "noctalia-plugins" { } ''
         mkdir -p "$out/turbo"
         cp ${./turbo/plugin.toml} "$out/turbo/plugin.toml"
         substitute ${./turbo/widget.luau} "$out/turbo/widget.luau" --replace-fail '@helper@' '${helper}'

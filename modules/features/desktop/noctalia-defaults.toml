@@ -26,7 +26,7 @@ order = [ "default" ]
     position = "top"
     radius = 0
     shadow = false
-    start = [ "turbo", "workspaces", "spacer_2", "active_window" ]
+    start = [ "turbo", "gitops", "workspaces", "spacer_2", "active_window" ]
     widget_spacing = 4
 
         [bar.default.dead_zone]
