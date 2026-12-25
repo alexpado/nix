@@ -1,0 +1,62 @@
+{
+  flake.nixosModules.gitops-status =
+    {
+      config,
+      lib,
+      pkgs,
+      ...
+    }:
+    let
+      path = lib.makeBinPath [
+        pkgs.gitMinimal
+        config.systemd.package
+      ];
+      command =
+        mode:
+        pkgs.writeShellScript "gitops-status-${mode}" ''
+          exec ${pkgs.coreutils}/bin/env -i PATH=${path} HOME=/run/gitops-status \
+            GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 GIT_CONFIG_GLOBAL=/dev/null \
+            GIT_SSL_CAINFO=/etc/ssl/certs/ca-bundle.crt \
+            ${pkgs.python3}/bin/python3 -I ${../scripts/gitops-status.py} ${mode} \
+            ${lib.escapeShellArg (builtins.toJSON config.gitops.repository)}
+        '';
+      service = mode: {
+        serviceConfig = {
+          Type = "oneshot";
+          ExecStart = command mode;
+          UMask = "0077";
+          TimeoutStartSec = "30s";
+          NoNewPrivileges = true;
+          ProtectSystem = "strict";
+          ProtectHome = true;
+          ReadWritePaths = [ "/run/gitops-status" ];
+        };
+      };
+    in
+    {
+      config = lib.mkIf config.gitops.enable {
+        systemd.tmpfiles.rules = [ "d /run/gitops-status 0755 root root -" ];
+
+        systemd.services.gitops-status-poll = service "poll";
+        systemd.services.gitops-status-local = service "local";
+        systemd.timers.gitops-status-poll = {
+          wantedBy = [ "timers.target" ];
+          timerConfig = {
+            OnBootSec = "30s";
+            OnCalendar = "*:0/15";
+            Unit = "gitops-status-poll.service";
+          };
+        };
+        systemd.paths.gitops-status-local = {
+          wantedBy = [ "multi-user.target" ];
+          pathConfig.PathChanged = [
+            "/var/lib/gitops/attempt.json"
+            "/var/lib/gitops/deployment.json"
+            "/var/lib/gitops/result.json"
+            "/run/current-system"
+            "/nix/var/nix/profiles/system"
+          ];
+        };
+      };
+    };
+}

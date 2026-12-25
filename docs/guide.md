@@ -16,7 +16,7 @@ The checkout can live anywhere; there is no copy step into `/etc/nixos`.
 git status --short --branch
 nix fmt -- --fail-on-change
 nix flake check --no-build
-nix build --no-link .#checks.x86_64-linux.{bootstrap,desktop,separation,turbo,gitops,maintenance}
+nix build --no-link .#checks.x86_64-linux.{bootstrap,desktop,separation,turbo,gitops,gitops-status,maintenance}
 nix build --no-link .#checks.x86_64-linux.{server-vm,workstation-vm,gitops-vm} -L
 nix build --no-link .#checks.x86_64-linux.freya-lab-fixture
 nix build --no-link .#nixosConfigurations.devexmachina.config.system.build.toplevel
@@ -531,6 +531,21 @@ journal and use `sudo gitops rollback` to restore the saved generation. This
 also cancels a pending boot while the previous system is still running. If the
 host cannot boot or be reached, select the previous generation at the console
 and inspect the state before trying another deployment.
+
+On an enrolled desktop, Noctalia adds the read-only **GitOps status** widget.
+It hides when the tracked generation matches `main` and nothing is pending.
+Hover to see short revisions and check times. A prepared boot and a different
+`main` tip can appear together. The tip comparison does not verify approval.
+After a manual rebuild GitOps may not recognize the selected generation; the
+widget reports that explicitly instead of assuming it is up to date.
+
+The collector checks the configured `main` once every 15 minutes. Local
+deployment and generation changes refresh `/run/gitops-status/status.json`
+without polling Git again. An offline check or stale information cannot show
+a new update as available, but a locally known pending reboot stays visible.
+Inspect `gitops-status-poll.timer` and `journalctl -u gitops-status-poll.service`
+if the remote status is unavailable. Use the existing `upd` workflow or reboot
+manually when appropriate; the widget does neither.
 
 ## Authentication and recovery
 

@@ -1,3 +1,4 @@
+{ self, ... }:
 {
   flake.nixosModules.gitops =
     {
@@ -32,6 +33,7 @@
           StateDirectoryMode = "0700";
           UMask = "0077";
           ExecStart = "${command}/bin/gitops ${args}";
+          ExecStopPost = "-${config.systemd.package}/bin/systemctl --no-block start gitops-status-local.service";
         };
       };
       pull =
@@ -43,6 +45,8 @@
         };
     in
     {
+      imports = [ self.nixosModules.gitops-status ];
+
       options.gitops = {
         enable = lib.mkEnableOption "verified NixOS deployments";
         repository = mkOption {
