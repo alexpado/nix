@@ -38,6 +38,26 @@
         systemd.tmpfiles.rules = [ "d /run/gitops-status 0755 root root -" ];
 
         systemd.services.gitops-status-poll = service "poll";
+        networking.networkmanager.dispatcherScripts = lib.mkIf config.networking.networkmanager.enable [
+          {
+            type = "basic";
+
+            source = pkgs.writeShellScript "gitops-network-online" ''
+              case "$2" in
+                up)
+                ;;
+                connectivity-change)
+                  [ "''${CONNECTIVITY_STATE:-}" = "FULL" ] || exit 0
+                ;;
+                *)
+                  exit 0
+                ;;
+              esac
+
+              ${config.systemd.package}/bin/systemctl start --no-block gitops-status-poll.service
+            '';
+          }
+        ];
         systemd.services.gitops-status-local = service "local";
         systemd.timers.gitops-status-poll = {
           wantedBy = [ "timers.target" ];
