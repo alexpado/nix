@@ -8,6 +8,7 @@
       umbriel
       noctalia
       greeter
+      workstation-mfa
     ];
 
     nixpkgs.config.allowUnfree = true;

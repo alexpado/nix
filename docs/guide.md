@@ -535,8 +535,9 @@ and inspect the state before trying another deployment.
 ## Authentication and recovery
 
 - Noctalia Greeter uses `greetd`, whose PAM stack delegates to `login`.
-  The pinned Noctalia locker also uses `login`. `login` and `sudo` accept a
-  mapped U2F token as an alternative to the password. There is no `nouserok`.
+  The pinned Noctalia locker also uses `login`. Under the default policy,
+  `login` and `sudo` accept a mapped U2F token as an alternative to the
+  password. There is no `nouserok`.
   Run `enroll-auth-key` once as **alexpado**, without sudo. It refuses to
   overwrite any existing mapping. For another key, back up the mapping privately
   and follow `man pamu2fcfg` for an additional device. Keep a console open
@@ -554,6 +555,96 @@ and inspect the state before trying another deployment.
   Check `findmnt -R /mnt`, then `nixos-enter --root /mnt` for repairs or
   reinstall the known-good flake on the mounted filesystems. Generation
   rollback cannot undo formatting, lost keys or changes to home data.
+
+### Workstation MFA prototype (`freya-lab` only)
+
+The prototype is off by default. Keep `devexmachina` on the existing policy.
+On an opted-in lab, Greeter and TTY login require the account password first,
+then a YubiKey touch or a separately prompted TOTP or one-time recovery code.
+The password is available to GNOME Keyring before the second factor runs. The
+Login keyring must already use the account password.
+
+**Lock-screen limitation:** Noctalia 5.8.0’s locker supplies one password to
+PAM and cannot display a second secret prompt. It uses the same fail-closed
+stack, so it cannot unlock with TOTP or a recovery code. A YubiKey flow that
+needs a separate PIN prompt may also fail there. Test only with another
+administrator session open. If you have only your phone, use it for Greeter
+or TTY login; it cannot unlock an already locked Noctalia session. The
+prototype disables the locker's fingerprint and grace-period shortcuts in
+the managed configuration; remove any local overrides for those settings on
+the lab. `sudo`, SSH and disk unlock retain their original policies.
+
+#### Enroll before enabling
+
+1. Use a private lab console and verify you know the account's non-empty
+   password. As `alexpado`, keep the existing
+   `~/.config/Yubico/u2f_keys` you enrolled on **this host**, or generate one
+   with `enroll-auth-key`. The MFA stack uses a separate root-controlled copy
+   of that public key mapping; the original stays in use for `sudo`. If
+   `XDG_CONFIG_HOME` is set, use its `Yubico/u2f_keys` instead.
+
+   ```sh
+   sudo install -d -o root -g root -m 0755 /var/lib/workstation-mfa
+   sudo install -d -o root -g root -m 0700 /var/lib/workstation-mfa/totp
+   sudo install -o root -g root -m 0644 \
+     "${XDG_CONFIG_HOME:-$HOME/.config}/Yubico/u2f_keys" \
+     /var/lib/workstation-mfa/u2f_keys
+   ```
+
+2. From the repository root, provision a root-owned TOTP file named for the
+   account. This example generates the seed locally, requires time-based
+   codes, limits retries and generates five single-use recovery codes.
+   Scan the terminal QR or manually enter the seed in an offline Android TOTP
+   app. Confirm that the phone and lab have the correct time. Do not copy the
+   output to a transcript or screenshot.
+
+   ```sh
+   tool=$(nix build --no-link --print-out-paths --no-update-lock-file \
+     --inputs-from . nixpkgs#google-authenticator)
+   sudo "$tool/bin/google-authenticator" --time-based --disallow-reuse \
+     --rate-limit=3 --rate-time=30 --window-size=3 --emergency-codes=5 \
+     --secret=/var/lib/workstation-mfa/totp/alexpado
+   sudo stat -c '%U:%G %a %n' /var/lib/workstation-mfa/totp/alexpado
+   ```
+
+   The file must be `root:root` with mode `0600`. Keep the seed and recovery
+   codes out of Git and the Nix store. Keep the codes offline in a private
+   location separate from the phone; they still require the account password.
+   Leave grace-period options unset. The module needs to update the file
+   after a code is used.
+
+3. Keep an existing administrator shell open on another TTY. Record the
+   current generation with `readlink -f /run/current-system`. Add `mfa = true;`
+   to `hardware/freya-lab-inputs.nix`, review the local diff, and run
+   `nixos-rebuild build --flake .#freya-lab`. At the lab console only, use
+   `sudo nixos-rebuild test --flake .#freya-lab` to try the configuration
+   without changing the boot default. This can restart the graphical
+   session; do not rely on that session for recovery.
+
+#### Physical acceptance and recovery
+
+- On a separate TTY and at Greeter, verify password plus YubiKey, password
+  plus phone code with the key removed, and phone fallback after an
+  unsuccessful key attempt. An incorrect password should stop before any
+  second factor prompt. A password alone must fail.
+- Confirm that a Greeter login unlocks the existing Login keyring without
+  an additional keyring prompt. Verify the supported locker path with a
+  YubiKey before using it. Greeter allows 90 seconds per greetd reply. The
+  pinned `pam_u2f` has no configurable touch timeout; time the unattended
+  touch and fallback on the actual key, and record any watchdog failure.
+- If a test fails, use the retained administrator shell to set `mfa = false;`
+  and reapply the previous configuration, or reboot into the previous
+  generation. If you cannot log in, select the previous generation in the
+  boot menu. From recovery media, mount the existing filesystems without
+  formatting, use `nixos-enter`, and repair the factor files or remove the
+  opt-in from the local checkout before rebuilding. Do not add a PAM bypass.
+- For a lost YubiKey, use password plus TOTP or a recovery code at Greeter or
+  TTY, then remove the lost key's mapping, register its replacement, and
+  update both the user and administrator copies. For a lost phone, log in
+  with the YubiKey or a recovery code, then generate a fresh TOTP seed and
+  recovery codes in a new private file. Replace the active file as
+  administrator after checking ownership and permissions; discard the old
+  seed and unused old codes.
 
 ## Desktop and migration notes
 

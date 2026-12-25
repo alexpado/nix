@@ -17,6 +17,7 @@ let
       outputs ? defaults.outputs,
       access ? null,
       deployment ? { },
+      mfa ? false,
     }:
     assert lib.assertMsg (
       builtins.match "[0-9]{2}\\.(05|11)" stateVersion != null
@@ -32,6 +33,7 @@ let
         desktop.outputs = outputs;
         labAccess = access;
         gitops = deployment;
+        workstationMfa.enable = lib.mkDefault mfa;
       };
     };
 in
@@ -98,6 +100,6 @@ in
     in
     {
       checks.freya-lab-fixture = fixture.config.system.build.toplevel;
-      _module.args.labFixture = fixture.config;
+      _module.args.labFixture = fixture;
     };
 }
