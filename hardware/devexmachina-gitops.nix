@@ -1,6 +1,6 @@
 {
   enable = true;
-  schedule = "daily";
+  schedule = null;
 
   trustedSigners = [
     "3BE8EE4A9B776B125140F8AD5559CE9D7CBDF6BB"
