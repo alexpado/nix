@@ -20,6 +20,7 @@
   boot.initrd.luks.devices."luks-5e258dd9-40db-4a0f-aeb2-39d125c4e29b" = {
     device = "/dev/disk/by-uuid/5e258dd9-40db-4a0f-aeb2-39d125c4e29b";
     bypassWorkqueues = true;
+    allowDiscards = true;
   };
   fileSystems."/" = {
     device = "/dev/disk/by-uuid/2b6f057e-0b05-4b98-b5d1-c87d52d6c01e";
