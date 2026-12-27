@@ -24,7 +24,7 @@
         syntaxHighlighting.enable = true;
         shellAliases = {
           bld = ''sudo nixos-rebuild switch --flake ".#$(hostname -s)"'';
-          upd = "sudo systemctl start gitops@latest.service";
+          upd = "sudo systemctl --verbose start gitops@latest.service";
           updpkgs = "nix flake update";
           cln = "sudo systemctl start nix-gc.service";
           opt = "sudo nix-store --optimise";
