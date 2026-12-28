@@ -16,7 +16,7 @@ The checkout can live anywhere; there is no copy step into `/etc/nixos`.
 git status --short --branch
 nix fmt -- --fail-on-change
 nix flake check --no-build
-nix build --no-link .#checks.x86_64-linux.{bootstrap,desktop,separation,turbo,gitops,gitops-status,maintenance}
+nix build --no-link .#checks.x86_64-linux.{bootstrap,desktop,program-capabilities,separation,turbo,gitops,gitops-status,maintenance}
 nix build --no-link .#checks.x86_64-linux.{server-vm,workstation-vm,gitops-vm} -L
 nix build --no-link .#checks.x86_64-linux.freya-lab-fixture
 nix build --no-link .#nixosConfigurations.devexmachina.config.system.build.toplevel
@@ -736,6 +736,44 @@ account are host-local. Keep existing account passwords via mutable users;
 set them interactively if needed. Review any local `/srv/shared` permissions
 and personal ffmpeg scripts separately. No global writable ACL or password
 hash is copied from the live system.
+
+## Machine profiles and optional programs
+
+Hosts explicitly import the base, workstation, or server profile. Profiles
+provide machine infrastructure. `modules/tags/` maps `desktop`, `developer`,
+and `gaming` to optional program capabilities from `modules/programs/`.
+`modules/users/` records each user's selections. For an existing `example`
+account, a workstation can allow a bundle and override individual defaults:
+
+```nix
+machine.tags = [ "desktop" "developer" ];
+machine.programs.vial.enable = false;
+users.users.example.programs.kate.enable = true;
+```
+
+Both enable options default to `false`. A tag sets machine defaults; a package
+is added to the user's packages only if the machine allows it, the account is
+enabled, and the user requests it. Vial also needs host-wide udev integration:
+it uses the packaged `uaccess` rule and a matching `MODE="0660"` ACL-mask
+correction, without assigning access to a named account. Package visibility
+doesn't grant or restrict device access.
+
+`devexmachina` and `freya-lab` (including the lab fixture) select all three
+tags. `alexpado` selects the desktop application collection, Moonlight, and
+Vial on both; Godot Mono, .NET 8, and the `cutmedia`/`convertmedia` wrappers are
+allowed only on `devexmachina`. `freya` selects OpenCode and GitHub CLI on both.
+`server-test` has no tags or optional selections and retains its SSH and nginx
+services. The plain workstation VM uses the workstation profile without an
+application bundle.
+
+Existing shared applications with no declared owner keep their current
+availability. This includes Firefox with its NixOS policy and wrapper,
+Spicetify with the existing theme and extensions, the system Flatpak install
+of osu!, and `wdisplays` on `devexmachina`. OpenTabletDriver keeps its native
+driver, udev, and session integration. The existing shared workstation
+utilities and development toolchain, including the global `gh` installation,
+also remain available. Docker and libvirt are host facilities with their
+existing configuration and permissions.
 
 ## Routine rebuilds and maintenance
 

@@ -51,17 +51,20 @@ in
       alexpado
       lab-access
       development
-      apps
       firefox
       spicetify
       osu
-      vial
       tablet
       docker
       libvirt
       yubikey
       lock-on-removal
       intel-turbo
+    ];
+    machine.tags = [
+      "desktop"
+      "developer"
+      "gaming"
     ];
     networking.hostName = name;
     boot.loader.systemd-boot.enable = true;

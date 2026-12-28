@@ -1,5 +1,7 @@
+{ self, ... }:
 {
   flake.nixosModules.base = { lib, ... }: {
+    imports = [ self.nixosModules.program-capabilities ];
     nix.settings.experimental-features = [
       "nix-command"
       "flakes"
