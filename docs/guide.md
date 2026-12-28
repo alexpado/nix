@@ -549,18 +549,29 @@ and inspect the state before trying another deployment.
 
 On an enrolled desktop, Noctalia adds the read-only **GitOps status** widget.
 It hides when the tracked generation matches `main` and nothing is pending.
-Hover to see short revisions and check times. A prepared boot and a different
-`main` tip can appear together. The tip comparison does not verify approval.
+Hover to see short revisions and check times. A current ahead comparison adds
+an incoming commit count. Click the widget to toggle the changelog panel;
+select a commit with a description to expand it. The panel shows the exact
+pair, whether the histories diverged, and up to the first 20 incoming commits.
+A prepared boot compares the selected candidate, which can differ from both
+the running generation and the `main` tip. Neither the count nor the changelog
+verifies signatures or deployment approval.
 After a manual rebuild GitOps may not recognize the selected generation; the
 widget reports that explicitly instead of assuming it is up to date.
 
-The collector checks the configured `main` once every 15 minutes. Local
+The collector checks the configured `main` every 15 minutes and after network
+connectivity returns. It uses GitHub's unauthenticated Compare API for exact
+revisions and caches successful pairs. API limits, oversized responses, or
+revisions missing from the configured repository can leave counts unknown
+even when the `main` revision was checked successfully. Local
 deployment and generation changes refresh `/run/gitops-status/status.json`
-without polling Git again. An offline check or stale information cannot show
-a new update as available, but a locally known pending reboot stays visible.
+without polling Git or the API; a newly selected pair can wait until the next
+remote poll. Offline or stale snapshots show no current count or changelog,
+but a locally known pending reboot stays visible.
 Inspect `gitops-status-poll.timer` and `journalctl -u gitops-status-poll.service`
 if the remote status is unavailable. Use the existing `upd` workflow or reboot
-manually when appropriate; the widget does neither.
+manually when appropriate. Opening the panel or expanding an entry does not
+perform a network request or run a command.
 
 ## Authentication and recovery
 

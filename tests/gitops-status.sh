@@ -7,6 +7,8 @@ source "$1"
 filter=$2
 # shellcheck disable=SC2034 # Read by the sourced implementation.
 JSON_READER=$3
+# shellcheck disable=SC2034 # Read by the sourced implementation.
+COMPARISON_FILTER=$4 HOST_NAME=fixture-host
 repository=https://github.com/fixture/nix.git
 deployed=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 candidate=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
@@ -14,6 +16,7 @@ tip=cccccccccccccccccccccccccccccccccccccccc
 now=200000
 FIXTURE_NOW=$now
 FIXTURE_REPOSITORY=$repository
+FIXTURE_TIP=$tip
 cached=$(jq -cn --arg repository "$repository" --arg revision "$tip" --argjson now "$now" \
     '{$repository, $revision, checkedAt: $now, seenAt: $now, reachable: true}')
 base=$(jq -cn --arg repository "$repository" --arg deployed "$deployed" --argjson remote "$cached" --argjson now "$now" '
@@ -92,7 +95,7 @@ git() {
     : > "$fixture/git-called"
     [[ "$*" == "-c http.followRedirects=false ls-remote --exit-code --refs $FIXTURE_REPOSITORY refs/heads/main" ]] || return 1
     case "$git_response" in
-        success) printf '%s\trefs/heads/main\n' "$tip" ;;
+        success) printf '%s\trefs/heads/main\n' "$FIXTURE_TIP" ;;
         extra) printf '%s\trefs/heads/main\n%s\trefs/heads/testing\n' "$tip" "$candidate" ;;
         newline) printf '%s\trefs/heads/main\n\n' "$tip" ;;
         timeout) return 137 ;;
@@ -136,3 +139,191 @@ printf '{} {}' > "$STATE/result.json"
 [[ $(read_observation "$STATE/result.json") == '{}' ]]
 printf '{"checkedAt":0200000,"seenAt":200000}' > "$RUNTIME/remote.json"
 [[ $(read_observation "$RUNTIME/remote.json") == '{}' ]]
+
+mkdir "$fixture/generation" "$fixture/next"
+ln -s "$fixture/generation" "$CURRENT"
+ln -s "$fixture/generation" "$PROFILE"
+write_deployment() {
+    jq -cn --arg revision "$1" --arg status "${2:-switch}" \
+        --arg candidate "${3:-$fixture/generation}" --arg previous "$fixture/generation" \
+        '{$status, $revision, $candidate, $previous, bootId:"fixture"}' > "$STATE/deployment.json"
+}
+write_deployment "$deployed"
+
+API_BODY=$fixture/api.json
+API_CODE=200
+API_RETRY=
+API_BASE=$deployed
+API_PATH=fixture/nix
+API_RACE=false
+API_CALLS=$fixture/api-calls
+touch "$API_CALLS"
+curl() {
+    printf 'request\n' >> "$API_CALLS"
+    local response
+    [[ $1 == --disable && "$*" == *'--max-filesize 2097152'* && "$*" != *--location* ]] || return 1
+    [[ ${*: -1} == "https://api.github.com/repos/$API_PATH/compare/$API_BASE...$FIXTURE_TIP?per_page=20&page=1" ]] ||
+        return 1
+    while [[ $1 != --output ]]; do shift; done
+    response=$2
+    # HTTP never runs with the local observation lock held.
+    flock -n "$RUNTIME/lock" true || return
+    jq -e '.remoteState == "fresh" and .comparison.status == "pending"' "$RUNTIME/status.json" > /dev/null ||
+        return 1
+    if [[ $API_RACE == true ]]; then
+        write_deployment "$candidate"
+        observe "$filter" local "\"$FIXTURE_REPOSITORY\"" || return
+    fi
+    [[ $API_CODE != timeout ]] || return 28
+    cp "$API_BODY" "$response" || return
+    printf '%s\n%s\n\n' "$API_CODE" "$API_RETRY"
+}
+
+make_response() {
+    jq -cn --arg base "$API_BASE" --arg tip "$FIXTURE_TIP" --arg status "$1" \
+        --argjson ahead "$2" --argjson behind "$3" '
+      {base_commit:{sha:$base}, $status, ahead_by:$ahead, behind_by:$behind, total_commits:$ahead,
+       commits:[range(0; [$ahead,20] | min) | {
+         sha:(if . == 0 then $tip else (("0" * 40) + tostring)[-40:] end),
+         commit:{message:"<b>Literal</b>\n\nDescription\u001b text",
+                 author:{name:"Fixture",date:"1970-01-03T00:00:00Z"},
+                 committer:{date:"1970-01-03T00:00:01Z"}},
+         files:["never publish"]
+       }], files:["never publish"]}
+    ' > "$API_BODY"
+}
+
+poll() { observe "$filter" poll "\"$FIXTURE_REPOSITORY\""; }
+local_only() { observe "$filter" local "\"$FIXTURE_REPOSITORY\""; }
+calls() { [[ $(wc -l < "$API_CALLS") == "$1" ]]; }
+
+make_response ahead 1 0
+git_response=success
+poll
+jq -e --arg base "$deployed" --arg tip "$tip" --arg repository "$repository" '
+    .host == "fixture-host" and .updateAvailable == true and .comparisonRevision == $base
+    and (.comparison | .status == "current" and .repository == $repository and .base == $base and .target == $tip
+      and .relationship == "ahead" and .incoming == 1 and .outgoing == 0 and .truncated == false
+      and (.commits == [{sha:$tip,subject:"<b>Literal</b>",body:"Description text",
+                        bodyTruncated:false,author:"Fixture",timestamp:172801}])
+      and (has("files") | not))
+' "$public"
+[[ $(stat -c %a "$RUNTIME/comparison.json") == 600 ]]
+calls 1
+poll
+rm "$fixture/git-called"
+local_only
+[[ ! -e $fixture/git-called ]]
+calls 1
+(
+    flock -n 9
+    poll
+) 9>> "$RUNTIME/poll.lock"
+[[ ! -e $fixture/git-called ]]
+calls 1
+
+ln -sfn "$fixture/next" "$PROFILE"
+write_deployment "$candidate" boot "$fixture/next"
+local_only
+jq -e --arg base "$candidate" '
+    .pendingRevision == $base and .comparisonRevision == $base and .rebootRequired
+    and (.comparison | .status == "pending" and .base == $base and .incoming == null)
+' "$public"
+calls 1
+API_BASE=$candidate
+make_response diverged 22 2
+poll
+jq -e '.comparison | .status == "current" and .relationship == "diverged" and .incoming == 22
+       and .outgoing == 2 and .truncated and (.commits | length == 20)' "$public"
+calls 2
+
+ln -sfn "$fixture/generation" "$PROFILE"
+write_deployment "$deployed"
+local_only
+jq -e --arg base "$deployed" '.comparison | .status == "current" and .base == $base and .incoming == 1' "$public"
+calls 2
+git_response=timeout
+poll
+jq -e '.remoteState == "offline" and .updateAvailable == null and (.comparison == null)' "$public"
+calls 2
+git_response=success
+poll
+calls 2
+FIXTURE_NOW=$((now + 1801))
+local_only
+jq -e '.remoteState == "stale" and .comparison == null' "$public"
+calls 2
+FIXTURE_NOW=$now
+
+FIXTURE_TIP=$deployed
+poll
+jq -e '.updateAvailable == false and (.comparison | .relationship == "identical" and .incoming == 0 and .outgoing == 0)' "$public"
+calls 2
+FIXTURE_TIP=$tip
+write_deployment "$candidate" confirming
+poll
+jq -e '.confirming == true and .comparisonRevision == null and .comparison == null' "$public"
+calls 2
+write_deployment "$deployed"
+
+# A repository change cannot reuse a comparison for the same two object IDs.
+FIXTURE_REPOSITORY=https://github.com/fixture/other.git
+API_PATH=fixture/other
+API_BASE=$deployed
+API_CODE=429
+API_RETRY=3600
+poll
+jq -e '.remoteState == "fresh" and .updateAvailable == true and
+       (.comparison | .status == "rate-limited" and .relationship == "unknown" and .incoming == null)' "$public"
+calls 3
+FIXTURE_NOW=$((now + 1800))
+write_deployment "$candidate"
+poll
+jq -e '.comparison | .status == "rate-limited" and .checkedAt == null' "$public"
+calls 3
+FIXTURE_NOW=$((now + 3600))
+API_BASE=$candidate
+API_CODE=404
+poll
+jq -e '.remoteState == "fresh" and .updateAvailable == true and .comparison.status == "unavailable"' "$public"
+calls 4
+poll
+calls 4
+
+FIXTURE_NOW=$((now + 4500))
+API_CODE=200
+printf '{"commits": [' > "$API_BODY"
+poll
+jq -e '.remoteState == "fresh" and .comparison.status == "unavailable"' "$public"
+calls 5
+FIXTURE_NOW=$((now + 5400))
+API_CODE=timeout
+poll
+jq -e '.remoteState == "fresh" and .comparison.status == "unavailable"' "$public"
+calls 6
+
+FIXTURE_NOW=$((now + 6300))
+API_CODE=200
+API_BASE=$deployed
+API_RACE=true
+write_deployment "$deployed"
+make_response behind 0 2
+poll
+jq -e --arg candidate "$candidate" '.comparison | .base == $candidate and .status == "pending"' "$public"
+calls 7
+write_deployment "$deployed"
+local_only
+jq -e '.comparison | .status == "current" and .relationship == "behind" and .incoming == 0 and .outgoing == 2' "$public"
+calls 7
+
+# Valid JSON is insufficient if it describes the wrong pair or an incomplete page.
+pair=$(jq -cn --arg base "$API_BASE" --arg target "$FIXTURE_TIP" --arg repository "$FIXTURE_REPOSITORY" \
+    '{$base, $target, $repository}')
+make_response ahead 1 0
+for invalid in '.base_commit.sha = ("0" * 40)' '.commits = []'; do
+    if jq "$invalid" "$API_BODY" | jq -es --arg operation response --argjson pair "$pair" \
+        --argjson now "$FIXTURE_NOW" -f "$COMPARISON_FILTER" > /dev/null; then
+        printf 'Accepted mismatched or incomplete comparison\n' >&2
+        exit 1
+    fi
+done

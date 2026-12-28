@@ -7,3 +7,9 @@ author = "alexpado"
 [[widget]]
 id = "gitops"
 entry = "widget.luau"
+
+[[panel]]
+id = "changelog"
+entry = "panel.luau"
+width = 516
+height = 540

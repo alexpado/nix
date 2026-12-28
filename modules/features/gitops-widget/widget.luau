@@ -1,15 +1,15 @@
-local path = "/run/gitops-status/status.json"
-local maxAge = 30 * 60
+local snapshot = require("./snapshot.luau")
 
-local function display(glyph, color, lines)
+local function display(glyph, color, lines, countText)
     barWidget.setVisible(true)
     barWidget.setGlyph(glyph)
     barWidget.setGlyphColor(color, "script")
+    barWidget.setText(countText or "")
     barWidget.setTooltip(table.concat(lines, "\n"))
 end
 
 local function addRevision(lines, label, revision)
-    if type(revision) == "string" and #revision == 40 and revision:match("^[0-9a-f]+$") then
+    if snapshot.revision(revision) then
         table.insert(lines, label .. ": " .. revision:sub(1, 12))
     end
 end
@@ -22,15 +22,14 @@ end
 
 function update()
     noctalia.setUpdateInterval(2000)
-    local raw = noctalia.readFile(path)
-    local status = raw and noctalia.json.decode(raw)
-    if type(status) ~= "table" or status.version ~= 1 or type(status.observedAt) ~= "number" then
+    local status = snapshot.decode(noctalia, snapshot.read(noctalia))
+    if not status then
         display("weather-cloud-off", "on_surface_variant", { "GitOps status unavailable" })
         return
     end
 
-    local age = os.time() - status.observedAt
-    if age < 0 or age > maxAge then
+    local now = os.time()
+    if not snapshot.fresh(status.observedAt, now) then
         local lines = { "GitOps status stale" }
         addTime(lines, "Last status", status.observedAt)
         display("clock", "on_surface_variant", lines)
@@ -70,6 +69,8 @@ function update()
     end
 
     if not glyph then
+        barWidget.setText("")
+        barWidget.setTooltip("")
         barWidget.setVisible(false)
         return
     end
@@ -81,5 +82,23 @@ function update()
     addTime(lines, "Last check", status.checkedAt)
     if status.remoteState ~= "fresh" then addTime(lines, "Last reached main", status.lastSeenAt) end
     addTime(lines, "Last GitOps result", status.resultAt)
-    display(glyph, color, lines)
+    local countText
+    if status.remoteState == "fresh" and status.updateAvailable == true then
+        local comparison = snapshot.comparison(status, now)
+        if comparison and comparison.relationship == "ahead" and comparison.status == "current" then
+            countText = tostring(comparison.incoming)
+            table.insert(lines, "Incoming commits: " .. comparison.incoming)
+        elseif comparison and comparison.relationship == "diverged" then
+            table.insert(lines, "Main and the compared revision have diverged")
+        elseif comparison and comparison.relationship == "behind" then
+            table.insert(lines, "Main is behind the compared revision")
+        else
+            table.insert(lines, "Incoming commit count unavailable")
+        end
+    end
+    display(glyph, color, lines, countText)
+end
+
+function onClick()
+    noctalia.togglePanel("alexpado/gitops:changelog")
 end
