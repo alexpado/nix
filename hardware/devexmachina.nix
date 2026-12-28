@@ -37,4 +37,10 @@
   networking.useDHCP = lib.mkDefault true;
   nixpkgs.hostPlatform = "x86_64-linux";
   hardware.cpu.intel.updateMicrocode = lib.mkDefault config.hardware.enableRedistributableFirmware;
+
+  desktop.outputs = {
+    panel = "Samsung Electric Company S24D330 0x5A5A5131";
+    main = "Acer Technologies XF240Q P 0x920033F4";
+    secondary = "eDP-1";
+  };
 }
