@@ -101,6 +101,7 @@
               !(builtins.elem widget [
                 "turbo"
                 "gitops"
+                "pihole"
               ])
               || builtins.hasAttr widget plugins
             ) defaults.bar.default.start;
@@ -127,7 +128,10 @@
       };
     in
     {
-      imports = [ self.nixosModules.gitops-widget ];
+      imports = with self.nixosModules; [
+        gitops-widget
+        pihole-widget
+      ];
 
       options.desktop.localPlugins = lib.mkOption {
         type = lib.types.attrsOf lib.types.package;
