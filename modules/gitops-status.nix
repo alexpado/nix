@@ -8,7 +8,10 @@
     }:
     let
       path = lib.makeBinPath [
+        pkgs.coreutils
         pkgs.gitMinimal
+        pkgs.jq
+        pkgs.util-linux
         config.systemd.package
       ];
       command =
@@ -17,7 +20,8 @@
           exec ${pkgs.coreutils}/bin/env -i PATH=${path} HOME=/run/gitops-status \
             GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 GIT_CONFIG_GLOBAL=/dev/null \
             GIT_SSL_CAINFO=/etc/ssl/certs/ca-bundle.crt \
-            ${pkgs.python3}/bin/python3 -I ${../scripts/gitops-status.py} ${mode} \
+            ${lib.getExe pkgs.bash} ${../scripts/gitops-status.sh} ${../scripts/gitops-json.jq} \
+            ${../scripts/gitops-status.jq} ${mode} \
             ${lib.escapeShellArg (builtins.toJSON config.gitops.repository)}
         '';
       service = mode: {

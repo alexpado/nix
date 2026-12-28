@@ -33,6 +33,21 @@ It is a check, never a selectable host. The server test generates an ephemeral
 SSH key inside the guest, exercises SSH and HTTP and reboots. The workstation
 test checks the display manager, session discovery, authentication and isolation.
 
+GitOps deployment and observation use Bash and jq. The GitOps checks run
+ShellCheck and use disposable repositories, signing keys, and state fixtures.
+The desktop checks use a TOML parser (`yq`) to feed jq assertions.
+
+The remaining repository Python is deliberate:
+
+- `scripts/gitops-ssh.py` reads Linux `CLOCK_BOOTTIME` at full precision and
+  compares it with the start time of a root-owned SSH server ancestor. This
+  keeps pending confirmation deadlines compatible across updates and avoids
+  relying on rounded uptime or the SSH client's environment.
+- `tests/workstation-mfa.py` exercises the PAM conversation API directly
+  through `ctypes`.
+- The GitOps, server, and workstation VM `testScript` blocks use the NixOS test
+  driver's Python API.
+
 To try the separate interactive VM:
 
 ```sh
