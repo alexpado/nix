@@ -1,20 +1,24 @@
 local now = os.time()
 local payload
-local visible, glyph, color, tooltip, interval
+local visible, glyph, color, tooltip, interval, text
+local reads, toggles = 0, {}
 noctalia = {
     readFile = function(path)
         assert(path == "/run/gitops-status/status.json")
+        reads += 1
         return payload and "fixture"
     end,
     json = { decode = function() return payload end },
     setUpdateInterval = function(value) interval = value end,
     formatTime = function(_, value) return tostring(value) end,
+    togglePanel = function(id) table.insert(toggles, id) end,
 }
 barWidget = {
     setVisible = function(value) visible = value end,
     setGlyph = function(value) glyph = value end,
     setGlyphColor = function(value) color = value end,
     setTooltip = function(value) tooltip = value end,
+    setText = function(value) text = value end,
 }
 
 local function displayStatus(fields)
@@ -54,4 +58,41 @@ assert(glyph == "clock" and tooltip:find("GitOps status stale", 1, true))
 payload = { version = 1, observedAt = now, remoteState = "fresh" }
 update()
 assert(visible and tooltip:find("not tracked", 1, true))
-assert(onClick == nil)
+
+local a, b = string.rep("a", 40), string.rep("b", 40)
+local comparison = {
+    status = "current", relationship = "ahead", incoming = 4, outgoing = 0, checkedAt = now,
+    repository = "https://github.com/fixture/nix.git", base = a, target = b,
+}
+local function displayComparison(fields)
+    local values = {
+        comparisonRevision = a, remoteRevision = b, checkedAt = now, updateAvailable = true, comparison = comparison,
+    }
+    for key, value in pairs(fields) do values[key] = value end
+    displayStatus(values)
+end
+displayComparison({})
+assert(glyph == "download" and text == "4" and tooltip:find("Incoming commits: 4", 1, true))
+displayComparison({ rebootRequired = true, pendingRevision = a })
+assert(glyph == "reboot" and text == "4")
+displayComparison({ remoteState = "offline" })
+assert(text == "" and not tooltip:find("Incoming commits: 4", 1, true))
+displayComparison({ checkedAt = now - 1801 })
+assert(text == "")
+displayComparison({ observedAt = now - 1801 })
+assert(glyph == "clock" and text == "")
+displayComparison({ comparisonRevision = b })
+assert(text == "" and tooltip:find("count unavailable", 1, true))
+displayComparison({ comparison = { status = "pending", repository = comparison.repository, base = a, target = b } })
+assert(text == "" and tooltip:find("count unavailable", 1, true))
+comparison.relationship, comparison.outgoing = "diverged", 2
+displayComparison({})
+assert(glyph == "download" and text == "" and tooltip:find("diverged", 1, true))
+displayComparison({})
+displayStatus({})
+assert(not visible and text == "" and tooltip == "")
+local readsBeforeClick = reads
+onClick()
+onClick()
+assert(readsBeforeClick == reads and #toggles == 2)
+assert(toggles[1] == "alexpado/gitops:changelog" and toggles[2] == toggles[1])

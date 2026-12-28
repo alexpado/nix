@@ -239,9 +239,19 @@
               mkdir -p "$XDG_CONFIG_HOME"
               shellcheck ${../scripts/gitops-status.sh} ${../tests/gitops-status.sh}
               bash ${../tests/gitops-status.sh} ${../scripts/gitops-status.sh} \
-                ${../scripts/gitops-status.jq} ${../scripts/gitops-json.jq}
-              cat ${./features/gitops-widget/widget.luau} ${../tests/gitops-widget.luau} > check.luau
-              luau check.luau
+                ${../scripts/gitops-status.jq} ${../scripts/gitops-json.jq} ${../scripts/gitops-comparison.jq}
+              check_entry() {
+                {
+                  echo 'local snapshot = (function()'
+                  cat ${./features/gitops-widget}/snapshot.luau
+                  echo 'end)()'
+                  echo 'local function require(path) assert(path == "./snapshot.luau"); return snapshot end'
+                  cat "$1" "$2"
+                } > check.luau
+                luau check.luau
+              }
+              check_entry ${./features/gitops-widget/widget.luau} ${../tests/gitops-widget.luau}
+              check_entry ${./features/gitops-widget/panel.luau} ${../tests/gitops-panel.luau}
               noctalia config validate
               settings=$(yq -p toml -o json '.' ${enrolled.system.build.noctalia.generatedConfig}/settings.toml)
               jq -e '

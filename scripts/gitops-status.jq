@@ -20,7 +20,7 @@ def remote_cache:
     end;
 
 def status:
-  . as {$repository, $deployment, $result, $attempt, $current, $profile,
+  . as {$host, $repository, $deployment, $result, $attempt, $current, $profile,
         $boot_id, $running, $changed_at, $now}
   | (if $repository != null and .remote.repository == $repository then .remote else {} end) as $remote
   | ($remote.checkedAt | timestamp($now)) as $checked
@@ -54,9 +54,11 @@ def status:
       and $result.branch == $attempt.branch and $result.revision == $attempt.revision
       and ($result.branch != "main" or $remote_state != "fresh"
            or $last_revision == null or $last_revision == $tip)) as $failed_attempt
-  | {version: 1, observedAt: $now, remoteState: $remote_state, checkedAt: $checked,
+  | {version: 1, host: (($host | strings | select(test("\\A[A-Za-z0-9][A-Za-z0-9.-]{0,252}\\z"))) // null),
+     observedAt: $now, remoteState: $remote_state, checkedAt: $checked,
      lastSeenAt: $seen, remoteRevision: $tip, deployedRevision: $deployed,
      pendingRevision: (if $pending or $verifying or $confirming then $managed else null end),
+     comparisonRevision: $comparison,
      updateAvailable: (if $comparison != null and $remote_state == "fresh" then $comparison != $tip else null end),
      running: $running, rebootRequired: $pending, verifying: $verifying, confirming: $confirming,
      failed: ($unhealthy or $failed_attempt or
