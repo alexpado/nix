@@ -21,6 +21,18 @@
     ];
   };
 
+  flake.nixosModules.vial = { pkgs, ... }: {
+    services.udev = {
+      packages = [ pkgs.vial ];
+      extraRules = ''
+        KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{serial}=="*vial:f64c2b3c*", MODE="0660"
+      '';
+    };
+
+    environment.systemPackages = [ pkgs.vial ];
+    users.groups.plugdev.members = [ "alexpado" ];
+  };
+
   flake.nixosModules.firefox.programs.firefox.enable = true;
   flake.nixosModules.tablet.hardware.opentabletdriver.enable = true;
   flake.nixosModules.vial = { pkgs, ... }: {
