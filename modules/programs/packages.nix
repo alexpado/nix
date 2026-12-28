@@ -40,36 +40,108 @@
             ffmpeg -ss "$from" -to "$to" -i "$file" ${lib.optionalString streamCopy "-c copy"} "$output"
           '';
         };
+
       packages = with pkgs; {
-        appflowy = [ appflowy ];
-        bitwarden = [ bitwarden-desktop ];
-        blanket = [ blanket ];
-        dotnet-sdk = [ dotnetCorePackages.sdk_8_0 ];
-        ffmpeg = [ ffmpeg ];
-        gh = [ gh ];
-        gimp = [ gimp-with-plugins ];
-        godot = [ godot-mono ];
-        inkscape = [ inkscape ];
-        kate = [ kdePackages.kate ];
-        media-tools = [
-          (mkMediaTool "cutmedia" true)
-          (mkMediaTool "convertmedia" false)
-        ];
-        moonlight = [ moonlight-qt ];
-        mpv = [ mpv ];
-        nextcloud = [ nextcloud-client ];
-        obs = [ obs-studio ];
-        onlyoffice = [ onlyoffice-desktopeditors ];
-        opencode = [ opencode ];
-        scrcpy = [ scrcpy ];
-        thunderbird = [ thunderbird-bin ];
-        vesktop = [ vesktop ];
-        vlc = [ vlc ];
+        appflowy = {
+          packages = [ appflowy ];
+          tags = [ "desktop" ];
+        };
+        bitwarden = {
+          packages = [ bitwarden-desktop ];
+          tags = [ "desktop" ];
+        };
+        blanket = {
+          packages = [ blanket ];
+          tags = [ "desktop" ];
+        };
+        dotnet-sdk = {
+          packages = [ dotnetCorePackages.sdk_8_0 ];
+          tags = [ "developer" ];
+        };
+        ffmpeg = {
+          packages = [ ffmpeg ];
+          tags = [ "media" ];
+        };
+        gh = {
+          packages = [ gh ];
+          tags = [ "developer" ];
+        };
+        gimp = {
+          packages = [ gimp-with-plugins ];
+          tags = [ "desktop" ];
+        };
+        godot = {
+          packages = [ godot-mono ];
+          tags = [
+            "desktop"
+            "developer"
+          ];
+        };
+        inkscape = {
+          packages = [ inkscape ];
+          tags = [ "desktop" ];
+        };
+        kate = {
+          packages = [ kdePackages.kate ];
+          tags = [ "desktop" ];
+        };
+        media-tools = {
+          packages = [
+            (mkMediaTool "cutmedia" true)
+            (mkMediaTool "convertmedia" false)
+          ];
+          tags = [ "media" ];
+        };
+        moonlight = {
+          packages = [ moonlight-qt ];
+          tags = [
+            "desktop"
+            "gaming"
+          ];
+        };
+        mpv = {
+          packages = [ mpv ];
+          tags = [ "desktop" ];
+        };
+        nextcloud = {
+          packages = [ nextcloud-client ];
+          tags = [ "desktop" ];
+        };
+        obs = {
+          packages = [ obs-studio ];
+          tags = [ "desktop" ];
+        };
+        onlyoffice = {
+          packages = [ onlyoffice-desktopeditors ];
+          tags = [ "desktop" ];
+        };
+        opencode = {
+          packages = [ opencode ];
+          tags = [ "developer" ];
+        };
+        scrcpy = {
+          packages = [ scrcpy ];
+          tags = [ "desktop" ];
+        };
+        thunderbird = {
+          packages = [ thunderbird-bin ];
+          tags = [ "desktop" ];
+        };
+        vesktop = {
+          packages = [ vesktop ];
+          tags = [ "desktop" ];
+        };
+        vlc = {
+          packages = [ vlc ];
+          tags = [ "desktop" ];
+        };
       };
     in
     {
-      options.machine.programs = lib.mapAttrs (name: _: {
-        enable = lib.mkEnableOption "support for ${name} on this machine";
+      options.machine.programs = lib.mapAttrs (name: program: {
+        enable = (lib.mkEnableOption "support for ${name} on this machine") // {
+          default = program.tags != [ ] && lib.all (tag: builtins.elem tag config.machine.tags) program.tags;
+        };
       }) packages;
 
       options.users.users = lib.mkOption {
@@ -83,8 +155,8 @@
               config.packages = lib.mkIf config.enable (
                 lib.concatLists (
                   lib.mapAttrsToList (
-                    name: programPackages:
-                    lib.optionals (machinePrograms.${name}.enable && config.programs.${name}.enable) programPackages
+                    name: program:
+                    lib.optionals (machinePrograms.${name}.enable && config.programs.${name}.enable) program.packages
                   ) packages
                 )
               );

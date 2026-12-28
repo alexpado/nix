@@ -16,13 +16,12 @@
       };
       baseline = labWithSsh.config;
       enrolled = (labWithSsh.extendModules { modules = [ { workstationMfa.enable = true; } ]; }).config;
-      workstation = (
-        self.nixosConfigurations.devexmachina.extendModules {
+      workstation =
+        (self.nixosConfigurations.devexmachina.extendModules {
           modules = [
             { workstationMfa.enable = lib.mkForce false; }
           ];
-        }
-      ).config;
+        }).config;
       pam = cfg: cfg.security.pam.services;
       loginAuth = lib.filter (lib.hasPrefix "auth ") (lib.splitString "\n" (pam enrolled).login.text);
       servicesUnaffected = [

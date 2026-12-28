@@ -7,11 +7,14 @@
       ...
     }:
     let
+      tags = [ "desktop" ];
       hostAllowsVial = config.machine.programs.vial.enable;
       requested = user: user.enable && user.programs.vial.enable;
     in
     {
-      options.machine.programs.vial.enable = lib.mkEnableOption "support for Vial on this machine";
+      options.machine.programs.vial.enable = (lib.mkEnableOption "support for Vial on this machine") // {
+        default = tags != [ ] && lib.all (tag: builtins.elem tag config.machine.tags) tags;
+      };
 
       options.users.users = lib.mkOption {
         type = lib.types.attrsOf (

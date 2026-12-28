@@ -51,6 +51,7 @@
           "developer"
           "gaming"
           "desktop"
+          "media"
         ];
         machine.programs.ffmpeg.enable = false;
         users.users = {
@@ -102,6 +103,19 @@
         "moonlight-qt"
         "spotify"
       ];
+      tagged =
+        tags:
+        machine {
+          machine.tags = tags;
+
+          users.users.requester = {
+            isNormalUser = true;
+            programs = {
+              moonlight.enable = true;
+              ffmpeg.enable = true;
+            };
+          };
+        };
     in
     {
       checks.program-capabilities =
@@ -147,6 +161,31 @@
           && !portable.services.greetd.enable;
         assert labWithoutTags.services.greetd.enable && labWithoutTags.programs.umbriel.enable;
         assert labWithoutTags.users.users.alexpado.packages == [ ] && withoutVialIntegration labWithoutTags;
+        # Moonlight requires both desktop and gaming.
+        assert lib.all
+          (
+            tags:
+            let
+              cfg = tagged tags;
+            in
+            !cfg.machine.programs.moonlight.enable && !(has "moonlight-qt" cfg.users.users.requester.packages)
+          )
+          [
+            [ ]
+            [ "desktop" ]
+            [ "gaming" ]
+          ];
+
+        assert has "moonlight-qt"
+          (tagged [
+            "desktop"
+            "gaming"
+          ]).users.users.requester.packages;
+
+        # FFmpeg requires media, not desktop.
+        assert !(has "ffmpeg" (tagged [ "desktop" ]).users.users.requester.packages);
+
+        assert has "ffmpeg" (tagged [ "media" ]).users.users.requester.packages;
         pkgs.runCommand "program-capabilities" { } ''
           grep -F 'TAG+="uaccess"' ${pkgs.vial}/etc/udev/rules.d/59-vial.rules
           touch "$out"

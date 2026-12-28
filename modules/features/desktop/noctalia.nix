@@ -19,10 +19,7 @@
         }) pluginNames
       );
 
-      defaults = builtins.fromTOML (
-        builtins.readFile ./noctalia-defaults.toml
-      );
-
+      defaults = builtins.fromTOML (builtins.readFile ./noctalia-defaults.toml);
 
       startup = pkgs.writeShellApplication {
         name = "noctalia-start";
@@ -90,20 +87,23 @@
           {
             lockscreen = {
               allow_empty_password =
-                !(config.workstationMfa.enable or false)
-                && config.security.pam.services.login.u2f.enable;
+                !(config.workstationMfa.enable or false) && config.security.pam.services.login.u2f.enable;
             }
             // lib.optionalAttrs (config.workstationMfa.enable or false) {
               fingerprint = false;
               grace_period_seconds = 0;
             };
 
-            wallpaper.default.path =
-              "${../../../assets/wallpapers/wallpaper-05.png}";
+            wallpaper.default.path = "${../../../assets/wallpapers/wallpaper-05.png}";
 
-            bar.default.start = lib.filter
-              (widget: !(builtins.elem widget [ "turbo" "gitops" ]) || builtins.hasAttr widget plugins)
-              defaults.bar.default.start;
+            bar.default.start = lib.filter (
+              widget:
+              !(builtins.elem widget [
+                "turbo"
+                "gitops"
+              ])
+              || builtins.hasAttr widget plugins
+            ) defaults.bar.default.start;
           }
           // lib.optionalAttrs (plugins != { }) {
             widget = lib.genAttrs pluginNames (name: {
@@ -137,7 +137,10 @@
       config = {
         services.upower.enable = true;
         system.build.noctalia = shell;
-        environment.systemPackages = [ shell startup ];
+        environment.systemPackages = [
+          shell
+          startup
+        ];
       };
     };
 }
