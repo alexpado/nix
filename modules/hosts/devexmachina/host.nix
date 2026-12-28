@@ -8,11 +8,9 @@
       freya
       signing
       development
-      apps
       firefox
       spicetify
       osu
-      vial
       tablet
       docker
       libvirt
@@ -48,10 +46,18 @@
           nssmdns4 = true;
           openFirewall = true;
         };
-        users.users.alexpado.packages = with pkgs; [
-          godot-mono
-          dotnetCorePackages.sdk_8_0
-        ];
+        machine = {
+          tags = [
+            "desktop"
+            "developer"
+            "gaming"
+          ];
+          programs = {
+            dotnet-sdk.enable = true;
+            godot.enable = true;
+            media-tools.enable = true;
+          };
+        };
         workstationMfa.enable = true;
       })
     ];

@@ -4,10 +4,10 @@
     users.users.freya = {
       isNormalUser = true;
       shell = pkgs.zsh;
-      packages = with pkgs; [
-        opencode
-        gh
-      ];
+      programs = {
+        gh.enable = true;
+        opencode.enable = true;
+      };
     };
   };
 }

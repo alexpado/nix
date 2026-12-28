@@ -55,7 +55,10 @@
           '';
         in
         {
-          imports = [ self.nixosModules.lab-access ];
+          imports = with self.nixosModules; [
+            lab-access
+            program-capabilities
+          ];
           networking.hostName = lib.mkForce "freya-lab";
           users.users.freya.packages = lib.mkForce [ ];
           labAccess = {
