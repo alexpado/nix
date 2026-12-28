@@ -192,7 +192,9 @@
               nativeBuildInputs = [
                 pkgs.umbriel
                 lab.system.build.noctalia
-                pkgs.python3
+                pkgs.jq
+                pkgs.shellcheck
+                pkgs.yq-go
               ];
             }
             ''
@@ -207,7 +209,8 @@
                noctalia plugins lint ${lab.desktop.localPlugins.turbo}/turbo
               shell=${lab.system.build.noctalia.generatedConfig}
               noctalia theme --theme-json "$shell/palettes/custom.json" --dark > palette.json
-              python ${../tests/desktop.py} ${settings lab} "$shell"
+              shellcheck ${../tests/desktop.sh}
+              bash ${../tests/desktop.sh} ${settings lab} "$shell"
               touch "$out"
             '';
 
@@ -222,8 +225,11 @@
           pkgs.runCommand "gitops-status"
             {
               nativeBuildInputs = [
-                pkgs.python3
+                pkgs.jq
                 pkgs.luau
+                pkgs.shellcheck
+                pkgs.util-linux
+                pkgs.yq-go
                 enrolled.system.build.noctalia
               ];
             }
@@ -231,24 +237,25 @@
               export HOME=$TMPDIR/home
               export XDG_CONFIG_HOME=$HOME/.config
               mkdir -p "$XDG_CONFIG_HOME"
-              python ${../tests/gitops-status.py} ${../scripts/gitops-status.py}
+              shellcheck ${../scripts/gitops-status.sh} ${../tests/gitops-status.sh}
+              bash ${../tests/gitops-status.sh} ${../scripts/gitops-status.sh} \
+                ${../scripts/gitops-status.jq} ${../scripts/gitops-json.jq}
               cat ${./features/gitops-widget/widget.luau} ${../tests/gitops-widget.luau} > check.luau
               luau check.luau
               noctalia config validate
-              python - ${enrolled.system.build.noctalia.generatedConfig}/settings.toml <<'PY'
-              from pathlib import Path
-              import sys
-              import tomllib
-
-              settings = tomllib.loads(Path(sys.argv[1]).read_text())
-              source = next(entry for entry in settings["plugins"]["source"] if entry["name"] == "system")
-              for name in ("turbo", "gitops"):
-                  assert f"alexpado/{name}" in settings["plugins"]["enabled"]
-                  assert settings["widget"][name]["type"] == f"alexpado/{name}:{name}"
-                  assert name in settings["bar"]["default"]["start"]
-                  assert (Path(source["location"]) / name / "plugin.toml").is_file()
-              assert settings["widget"]["network"]["vpn_status"] == "both"
-              PY
+              settings=$(yq -p toml -o json '.' ${enrolled.system.build.noctalia.generatedConfig}/settings.toml)
+              jq -e '
+                . as $settings
+                | .widget.network.vpn_status == "both"
+                  and all("turbo", "gitops"; . as $name
+                    | ($settings.plugins.enabled | index("alexpado/" + $name) != null)
+                      and $settings.widget[$name].type == "alexpado/\($name):\($name)"
+                      and ($settings.bar.default.start | index($name) != null))
+              ' <<< "$settings"
+              source=$(jq -er 'first(.plugins.source[] | select(.name == "system")) | .location' <<< "$settings")
+              for name in turbo gitops; do
+                test -f "$source/$name/plugin.toml"
+              done
               noctalia plugins lint ${enrolled.desktop.localPlugins.gitops}/gitops
               touch "$out"
             '';

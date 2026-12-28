@@ -12,17 +12,25 @@
       inherit (lib) mkOption types;
       fingerprints = types.listOf (types.strMatching "[0-9A-F]{40}");
       policy = pkgs.writeText "gitops-policy.json" (builtins.toJSON cfg);
+      sshClock = pkgs.writeShellScript "gitops-ssh-clock" ''
+        exec ${pkgs.python3}/bin/python3 -I ${../scripts/gitops-ssh.py} "$@"
+      '';
       path = lib.makeBinPath [
         pkgs.coreutils
         pkgs.gitMinimal
         pkgs.gnupg
+        pkgs.gnused
+        pkgs.jq
+        pkgs.util-linux
+        pkgs.xxd
         config.nix.package
         config.systemd.package
       ];
       command = pkgs.writeShellScriptBin "gitops" ''
         exec ${pkgs.coreutils}/bin/env -i PATH=${path} HOME=/var/lib/gitops \
           GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 GIT_CONFIG_GLOBAL=/dev/null \
-          ${pkgs.python3}/bin/python3 -I -u ${../scripts/gitops.py} ${policy} "$0" "$@"
+          ${lib.getExe pkgs.bash} ${../scripts/gitops.sh} ${sshClock} \
+          ${../scripts/gitops-json.jq} ${policy} "$0" "$@"
       '';
       service = args: {
         restartIfChanged = false;

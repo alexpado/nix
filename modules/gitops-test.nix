@@ -7,61 +7,90 @@
           nativeBuildInputs = [
             pkgs.gitMinimal
             pkgs.gnupg
-            pkgs.python3
+            pkgs.jq
+            pkgs.shellcheck
+            pkgs.util-linux
+            pkgs.xxd
           ];
         }
         ''
-          python ${../tests/gitops.py} ${../scripts/gitops.py}
+          shellcheck ${../scripts/gitops.sh} ${../tests/gitops.sh}
+          bash ${../tests/gitops.sh} ${../scripts/gitops.sh} ${../scripts/gitops-json.jq}
           touch "$out"
         '';
 
     checks.gitops-vm = pkgs.testers.runNixOSTest {
       name = "gitops-ssh-recovery";
       nodes.client = { };
-      nodes.machine = { config, ... }: {
-        imports = [ self.nixosModules.lab-access ];
-        networking.hostName = lib.mkForce "freya-lab";
-        users.users.freya.packages = lib.mkForce [ ];
-        labAccess = {
-          interface = "eth1";
-          address = "192.168.1.2";
-          client = "192.168.1.1";
-        };
-        gitops = {
-          enable = true;
-          trustedSigners = [ (lib.concatStrings (lib.replicate 40 "0")) ];
-          confirmSeconds = 30;
-          healthUnits = lib.mkForce [ "sshd.service" ];
-        };
-        nix.enable = true;
-        # QEMU boots the kernel directly; generate GRUB entries without writing a disk MBR.
-        boot.loader.grub.device = lib.mkOverride 0 "nodev";
-        virtualisation.writableStore = true;
-        virtualisation.memorySize = 2048;
-        specialisation.blocked.configuration.services.openssh.settings.AllowUsers = lib.mkForce [
-          "nobody"
-        ];
-        specialisation.healthy.configuration.environment.etc."gitops-healthy".text = "healthy\n";
+      nodes.machine =
+        { config, ... }:
+        let
+          vmPolicy = pkgs.writeText "vm-policy.json" (builtins.toJSON config.gitops);
+          sshClock = pkgs.writeShellScript "gitops-ssh-clock" ''
+            exec ${pkgs.python3}/bin/python3 -I ${../scripts/gitops-ssh.py} "$@"
+          '';
+          vmCandidate = pkgs.writeShellScript "vm-candidate" ''
+            set -euo pipefail
+            umask 077
+            source ${../scripts/gitops.sh}
+            SSH_CLOCK=${sshClock}
+            JSON_READER=${../scripts/gitops-json.jq}
 
-        # Substitute only source/build with local VM specialisations. Activation, the
-        # independent timer, SSH confirmation and recovery use the production code.
-        systemd.services."gitops-testing@" = {
-          path = [ config.nix.package ];
-          serviceConfig.ExecStart = lib.mkForce "${pkgs.python3}/bin/python3 ${pkgs.writeText "vm-candidate.py" ''
-            import runpy
-            import sys
-            from pathlib import Path
-            entry = runpy.run_path("${../scripts/gitops.py}")["main"]
-            revision = sys.argv[1]
-            name = {"a" * 40: "blocked", "b" * 40: "healthy"}[revision]
-            system = Path("/run/booted-system/specialisation") / name
-            entry.__globals__["checkout"] = lambda *args: dict(branch="testing", revision=revision, hardware="fixture")
-            entry.__globals__["build"] = lambda *args: str(system.resolve())
-            entry("${pkgs.writeText "vm-policy.json" (builtins.toJSON config.gitops)}",
-                  "/run/booted-system/sw/bin/gitops", "apply", "testing", revision)
-          ''} %i";
+            checkout() {
+              jq -cn --arg revision "$4" '{branch:"testing", $revision, hardware:"fixture"}'
+            }
+
+            build() {
+              local revision name
+              revision=$(read_state attempt.json | jq -er '.revision')
+              case "$revision" in
+                aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa) name=blocked ;;
+                bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) name=healthy ;;
+                *) return 1 ;;
+              esac
+              realpath -e "/run/booted-system/specialisation/$name"
+            }
+
+            main ${vmPolicy} /run/booted-system/sw/bin/gitops apply testing "$1"
+          '';
+        in
+        {
+          imports = [ self.nixosModules.lab-access ];
+          networking.hostName = lib.mkForce "freya-lab";
+          users.users.freya.packages = lib.mkForce [ ];
+          labAccess = {
+            interface = "eth1";
+            address = "192.168.1.2";
+            client = "192.168.1.1";
+          };
+          gitops = {
+            enable = true;
+            trustedSigners = [ (lib.concatStrings (lib.replicate 40 "0")) ];
+            confirmSeconds = 30;
+            healthUnits = lib.mkForce [ "sshd.service" ];
+          };
+          nix.enable = true;
+          # QEMU boots the kernel directly; generate GRUB entries without writing a disk MBR.
+          boot.loader.grub.device = lib.mkOverride 0 "nodev";
+          virtualisation.writableStore = true;
+          virtualisation.memorySize = 2048;
+          specialisation.blocked.configuration.services.openssh.settings.AllowUsers = lib.mkForce [
+            "nobody"
+          ];
+          specialisation.healthy.configuration.environment.etc."gitops-healthy".text = "healthy\n";
+
+          # Substitute only source/build with local VM specialisations. Activation, the
+          # independent timer, SSH confirmation and recovery use the production code.
+          systemd.services."gitops-testing@" = {
+            path = [
+              config.nix.package
+              pkgs.coreutils
+              pkgs.jq
+              pkgs.util-linux
+            ];
+            serviceConfig.ExecStart = lib.mkForce "${vmCandidate} %i";
+          };
         };
-      };
       testScript = ''
         start_all()
         machine.wait_for_unit("multi-user.target")
@@ -96,24 +125,32 @@
 
         result = "/var/lib/gitops/result.json"
         profile = "/nix/var/nix/profiles/system"
+        def result_is(status, revision):
+            return (
+                f"${lib.getExe pkgs.jq} -e --arg status {status} --arg revision {revision} "
+                f"'.status == $status and .revision == $revision' {result}"
+            )
+
         blocked = "a" * 40
         client.succeed(f"{ssh} {target} {sudo} request <<< {blocked}", timeout=70)
-        machine.wait_until_succeeds(f"grep confirming {result} | grep {blocked}", timeout=90)
+        machine.wait_until_succeeds(result_is("confirming", blocked), timeout=90)
         status, output = client.execute(f"{probe} true 2>&1", timeout=70)
         assert status == 255 and "Permission denied" in output, f"Expected SSH rejection, got {status}: {output}"
-        machine.wait_until_succeeds(f"grep rolled-back {result} | grep {blocked}", timeout=90)
+        machine.wait_until_succeeds(result_is("rolled-back", blocked), timeout=90)
         machine.succeed(f"test /run/current-system -ef /run/booted-system && test {profile} -ef /run/booted-system")
         client.succeed(f"{probe} true", timeout=70)
 
         good = "b" * 40
         healthy = "/run/booted-system/specialisation/healthy"
         client.succeed(f"{ssh} {target} {sudo} request <<< {good}", timeout=70)
-        machine.wait_until_succeeds(f"grep confirming {result} | grep {good}", timeout=90)
+        machine.wait_until_succeeds(result_is("confirming", good), timeout=90)
         machine.succeed(f"test /run/current-system -ef {healthy} && test {profile} -ef /run/booted-system")
         machine.succeed("grep -x healthy /etc/gitops-healthy")
-        machine.fail(f"echo {good} | gitops confirm")
+        machine.fail(f"echo {good} | env SSH_CONNECTION='192.168.1.1 1234 192.168.1.2 22' gitops confirm")
+        machine.fail("${lib.getExe' pkgs.util-linux "flock"} /var/lib/gitops/lock gitops restore")
+        machine.succeed(result_is("confirming", good))
         client.succeed(f"{ssh} {target} {sudo} confirm <<< {good}", timeout=70)
-        machine.succeed(f"grep switch {result} | grep {good}")
+        machine.succeed(result_is("switch", good))
         machine.succeed(f"test {profile} -ef {healthy} && test ! {profile} -ef /run/booted-system")
       '';
     };
