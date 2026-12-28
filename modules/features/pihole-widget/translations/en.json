@@ -1,0 +1,13 @@
+{
+  "settings.server": "Pi-hole HTTPS origin",
+  "settings.server.description": "Use the server origin only, optionally with a port. The app password is enrolled separately in your keyring.",
+  "settings.resolvers": "Pi-hole DNS addresses",
+  "settings.resolvers.description": "LAN or VPN resolver IP addresses, not the public HTTPS address unless it is also a resolver.",
+  "settings.interval": "Refresh interval (seconds)",
+  "settings.metric": "Bar metric",
+  "settings.hide_unreachable": "Hide the widget when the API is unreachable",
+  "metric.percent": "Blocking percentage",
+  "metric.blocked": "Blocked queries",
+  "metric.total": "Total queries",
+  "metric.clients": "Active clients"
+}

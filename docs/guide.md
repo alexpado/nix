@@ -16,7 +16,7 @@ The checkout can live anywhere; there is no copy step into `/etc/nixos`.
 git status --short --branch
 nix fmt -- --fail-on-change
 nix flake check --no-build
-nix build --no-link .#checks.x86_64-linux.{bootstrap,desktop,program-capabilities,separation,turbo,gitops,gitops-status,maintenance}
+nix build --no-link .#checks.x86_64-linux.{bootstrap,desktop,pihole-widget,program-capabilities,separation,turbo,gitops,gitops-status,maintenance}
 nix build --no-link .#checks.x86_64-linux.{server-vm,workstation-vm,gitops-vm} -L
 nix build --no-link .#checks.x86_64-linux.freya-lab-fixture
 nix build --no-link .#nixosConfigurations.devexmachina.config.system.build.toplevel
@@ -785,6 +785,73 @@ driver, udev, and session integration. The existing shared workstation
 utilities and development toolchain, including the global `gh` installation,
 also remain available. Docker and libvirt are host facilities with their
 existing configuration and permissions.
+
+## Optional Pi-hole monitor
+
+The monitor targets [Pi-hole Docker 2026.12.0](https://github.com/pi-hole/docker-pi-hole/releases/tag/2026.12.0)
+(Core v6.7, FTL v6.9.1, Web v6.6.2) and the repository's pinned Noctalia 5.8.0.
+The `pihole-widget` flake check runs plugin lint and deterministic service,
+resolver, and UI fixtures without contacting a Pi-hole.
+
+On a workstation that uses Noctalia, set `desktop.pihole.enable = true;` to
+package the local plugin and add its bar widget. It is off by default. In
+**Settings → Plugins → Pi-hole monitor**, configure the HTTPS **origin** (for
+example `https://dns.example.net` or `https://dns.example.net:8443`, without
+`/api` or credentials), and list the Pi-hole's actual LAN/VPN resolver IP
+addresses. The HTTPS endpoint needs a trusted certificate for that hostname.
+Enter IPv4 or IPv6 literals; scope an IPv6 link-local address with `%interface`.
+The bar metric, polling interval, and hide-when-unreachable option are also
+local plugin settings.
+
+On Pi-hole v6, generate an **application password** in the web interface's
+API settings. Leave `webserver.api.app_sudo` disabled (`false`, the default).
+In a terminal in your own unlocked desktop session, store that password in
+Secret Service:
+
+```sh
+secret-tool store --label='Noctalia Pi-hole monitor' \
+  application alexpado-pihole origin https://dns.example.net
+```
+
+Enter the application password at the prompt. Replace the example origin
+with the one you configured: use lowercase for the hostname, omit the
+trailing slash and the default `:443`, and keep any non-default port. Do not
+put the password in the command, in shell history, in Nix, or in Noctalia
+settings. For a different origin, enroll a separate entry. To remove an
+entry locally, run `secret-tool clear application alexpado-pihole origin
+https://dns.example.net` with the matching origin. A locked keyring produces
+a separate status; unlock it normally and the monitor will retry. An
+authentication failure can also mean the application password was rotated.
+
+One background plugin entry owns the HTTPS session. It reads Pi-hole v6's
+summary and blocking state every 30 seconds by default and aggregate
+`/api/history` every five minutes. The history graph spans the samples FTL
+actually returns (up to 24 hours); `webserver.api.maxHistory` can shorten that
+window. Active clients means clients seen in the last 24 hours, as reported
+by FTL. The monitor retries with backoff and labels retained statistics as
+stale. It never requests query logs or per-client history. Clicking the
+widget only opens or closes the details panel.
+
+**Local DNS** is independent of HTTPS and refreshes about every ten seconds.
+With this workstation profile's
+NetworkManager `default` mode and `resolvconf`, the monitor reads the final
+direct nameserver list used by libc, after DNS priorities and other inputs
+have been applied. With a recognized systemd-resolved configuration it reads
+active link and global DNS, default routes, and routing domains. It shows
+Pi-hole only for identifiable default DNS with no known non-Pi-hole
+routing scopes. A mix of resolvers or a Pi-hole-only split domain is reported
+as mixed; an unfamiliar stub or ambiguous routing is unknown. This does
+not test DNS connectivity or observe individual queries, browser DoH, or
+application-specific resolvers.
+
+It is normal to see live Pi-hole statistics and **Other resolvers** while
+travelling. If your local DNS readout is unexpected, check the panel's
+resolver addresses and routing domains against your local resolver
+configuration. If the API reports a TLS failure, check the endpoint name
+and certificate chain rather than disabling verification. TLS diagnostics
+do not send credentials, and transport failures without a clear diagnosis
+are reported as unreachable. Keep Pi-hole's DNS
+port private to your LAN/VPN; the monitor only needs HTTPS to show statistics.
 
 ## Routine rebuilds and maintenance
 

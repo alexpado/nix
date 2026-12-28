@@ -19,6 +19,8 @@
       };
       workstation = workstationFixture.config;
       lab = labFixture.config;
+      pihole = (labFixture.extendModules { modules = [ { desktop.pihole.enable = true; } ]; }).config;
+      piholeSource = "${pihole.desktop.localPlugins.pihole}/pihole";
       encrypted =
         (inputs.nixpkgs.lib.nixosSystem {
           modules = [
@@ -267,6 +269,58 @@
                 test -f "$source/$name/plugin.toml"
               done
               noctalia plugins lint ${enrolled.desktop.localPlugins.gitops}/gitops
+              touch "$out"
+            '';
+
+        pihole-widget =
+          assert !(workstation.desktop.localPlugins ? pihole) && !(lab.desktop.localPlugins ? pihole);
+          assert !((server.desktop.localPlugins or { }) ? pihole);
+          pkgs.runCommand "pihole-widget"
+            {
+              nativeBuildInputs = [
+                pkgs.jq
+                pkgs.luau
+                pkgs.yq-go
+                pihole.system.build.noctalia
+              ];
+            }
+            ''
+              export HOME=$TMPDIR/home
+              export XDG_CONFIG_HOME=$HOME/.config
+              mkdir -p "$XDG_CONFIG_HOME"
+
+              noctalia config validate
+              noctalia plugins lint ${piholeSource}
+              yq -p toml -o json '.' ${pihole.system.build.noctalia.generatedConfig}/settings.toml |
+                jq -e '(.bar.default.start | index("pihole") != null)
+                       and (.plugins.enabled | index("alexpado/pihole") != null)
+                       and .widget.pihole.type == "alexpado/pihole:pihole"'
+
+              wrap() {
+                echo "local function $1()"
+                cat "$2"
+                echo 'end'
+              }
+              {
+                wrap protocol ${./features/pihole-widget/protocol.luau}
+                wrap resolver ${./features/pihole-widget/resolver.luau}
+                wrap view ${./features/pihole-widget/view.luau}
+                cat <<'LUA'
+              local modules = { ["./protocol.luau"] = protocol, ["./resolver.luau"] = resolver, ["./view.luau"] = view }
+              local function require(path) return assert(modules[path], path)() end
+              LUA
+              } > modules.luau
+              { cat modules.luau; echo 'local protocol, resolver = protocol(), resolver()'; cat ${../tests/pihole-data.luau}; } > data.luau
+              { cat modules.luau; wrap loadService ${./features/pihole-widget/service.luau}; cat ${../tests/pihole-service.luau}; } > service.luau
+              {
+                cat modules.luau
+                wrap loadWidget ${./features/pihole-widget/widget.luau}
+                wrap loadPanel ${./features/pihole-widget/panel.luau}
+                cat ${../tests/pihole-ui.luau}
+              } > ui.luau
+              luau data.luau service.luau ui.luau
+              ${piholeSource}/pihole-helper dns | jq -e '.error == "missing-addresses"'
+              ${piholeSource}/pihole-helper dns not-an-ip | jq -e '.error == "invalid-addresses"'
               touch "$out"
             '';
 

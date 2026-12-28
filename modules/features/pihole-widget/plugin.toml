@@ -1,0 +1,60 @@
+id = "alexpado/pihole"
+name = "Pi-hole monitor"
+version = "1.0.0"
+plugin_api = 48
+author = "alexpado"
+
+[[service]]
+id = "monitor"
+entry = "service.luau"
+
+[[widget]]
+id = "pihole"
+entry = "widget.luau"
+
+[[panel]]
+id = "details"
+entry = "panel.luau"
+width = 474
+height = 568
+
+[[setting]]
+key = "server"
+type = "string"
+label_key = "settings.server"
+description_key = "settings.server.description"
+default = ""
+
+[[setting]]
+key = "resolvers"
+type = "string_list"
+label_key = "settings.resolvers"
+description_key = "settings.resolvers.description"
+default = []
+
+[[setting]]
+key = "interval"
+type = "int"
+label_key = "settings.interval"
+default = 30
+min = 30
+max = 600
+step = 5
+
+[[setting]]
+key = "metric"
+type = "select"
+label_key = "settings.metric"
+default = "percent"
+options = [
+  { value = "percent", label_key = "metric.percent" },
+  { value = "blocked", label_key = "metric.blocked" },
+  { value = "total", label_key = "metric.total" },
+  { value = "clients", label_key = "metric.clients" },
+]
+
+[[setting]]
+key = "hide_unreachable"
+type = "bool"
+label_key = "settings.hide_unreachable"
+default = false
