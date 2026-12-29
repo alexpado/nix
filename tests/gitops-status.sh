@@ -156,14 +156,20 @@ API_RETRY=
 API_BASE=$deployed
 API_PATH=fixture/nix
 API_RACE=false
+API_FAIL_PAGE=0
+API_FAIL_CODE=429
+API_MUTATE_PAGE=0
 API_CALLS=$fixture/api-calls
 touch "$API_CALLS"
 curl() {
     printf 'request\n' >> "$API_CALLS"
-    local response
+    local response url page code
     [[ $1 == --disable && "$*" == *'--max-filesize 2097152'* && "$*" != *--location* ]] || return 1
-    [[ ${*: -1} == "https://api.github.com/repos/$API_PATH/compare/$API_BASE...$FIXTURE_TIP?per_page=20&page=1" ]] ||
+    url=${*: -1}
+    [[ $url == "https://api.github.com/repos/$API_PATH/compare/$API_BASE...$FIXTURE_TIP?per_page=20&page="* ]] ||
         return 1
+    page=${url##*=}
+    [[ $page =~ ^[1-9][0-9]*$ ]] || return 1
     while [[ $1 != --output ]]; do shift; done
     response=$2
     # HTTP never runs with the local observation lock held.
@@ -174,17 +180,26 @@ curl() {
         write_deployment "$candidate"
         observe "$filter" local "\"$FIXTURE_REPOSITORY\"" || return
     fi
-    [[ $API_CODE != timeout ]] || return 28
-    cp "$API_BODY" "$response" || return
-    printf '%s\n%s\n\n' "$API_CODE" "$API_RETRY"
+    code=$API_CODE
+    if [[ $page == "$API_FAIL_PAGE" ]]; then code=$API_FAIL_CODE; fi
+    [[ $code != timeout ]] || return 28
+    if ! jq --argjson page "$page" '.commits |= .[(($page - 1) * 20):($page * 20)]' \
+        "$API_BODY" > "$response" 2>/dev/null; then
+        cp "$API_BODY" "$response" || return
+    fi
+    if [[ $page == "$API_MUTATE_PAGE" ]]; then
+        jq '.behind_by += 1 | .status = "diverged"' "$response" > "$response.mutated" || return
+        mv "$response.mutated" "$response" || return
+    fi
+    printf '%s\n%s\n\n' "$code" "$API_RETRY"
 }
 
 make_response() {
     jq -cn --arg base "$API_BASE" --arg tip "$FIXTURE_TIP" --arg status "$1" \
         --argjson ahead "$2" --argjson behind "$3" '
       {base_commit:{sha:$base}, $status, ahead_by:$ahead, behind_by:$behind, total_commits:$ahead,
-       commits:[range(0; [$ahead,20] | min) | {
-         sha:(if . == 0 then $tip else (("0" * 40) + tostring)[-40:] end),
+       commits:[range(0; $ahead) | {
+         sha:(if . == $ahead - 1 then $tip else (("0" * 40) + tostring)[-40:] end),
          commit:{message:"<b>Literal</b>\n\nDescription\u001b text",
                  author:{name:"Fixture",date:"1970-01-03T00:00:00Z"},
                  committer:{date:"1970-01-03T00:00:01Z"}},
@@ -234,36 +249,38 @@ API_BASE=$candidate
 make_response diverged 22 2
 poll
 jq -e '.comparison | .status == "current" and .relationship == "diverged" and .incoming == 22
-       and .outgoing == 2 and .truncated and (.commits | length == 20)' "$public"
-calls 2
+       and .outgoing == 2 and .truncated and (.commits | length == 20)
+        and .commits[0].sha == (("0" * 40) + "2")[-40:]
+        and .commits[-1].sha == .target' "$public"
+calls 3
 
 ln -sfn "$fixture/generation" "$PROFILE"
 write_deployment "$deployed"
 local_only
 jq -e --arg base "$deployed" '.comparison | .status == "current" and .base == $base and .incoming == 1' "$public"
-calls 2
+calls 3
 git_response=timeout
 poll
 jq -e '.remoteState == "offline" and .updateAvailable == null and (.comparison == null)' "$public"
-calls 2
+calls 3
 git_response=success
 poll
-calls 2
+calls 3
 FIXTURE_NOW=$((now + 1801))
 local_only
 jq -e '.remoteState == "stale" and .comparison == null' "$public"
-calls 2
+calls 3
 FIXTURE_NOW=$now
 
 FIXTURE_TIP=$deployed
 poll
 jq -e '.updateAvailable == false and (.comparison | .relationship == "identical" and .incoming == 0 and .outgoing == 0)' "$public"
-calls 2
+calls 3
 FIXTURE_TIP=$tip
 write_deployment "$candidate" confirming
 poll
 jq -e '.confirming == true and .comparisonRevision == null and .comparison == null' "$public"
-calls 2
+calls 3
 write_deployment "$deployed"
 
 # A repository change cannot reuse a comparison for the same two object IDs.
@@ -275,32 +292,32 @@ API_RETRY=3600
 poll
 jq -e '.remoteState == "fresh" and .updateAvailable == true and
        (.comparison | .status == "rate-limited" and .relationship == "unknown" and .incoming == null)' "$public"
-calls 3
+calls 4
 FIXTURE_NOW=$((now + 1800))
 write_deployment "$candidate"
 poll
 jq -e '.comparison | .status == "rate-limited" and .checkedAt == null' "$public"
-calls 3
+calls 4
 FIXTURE_NOW=$((now + 3600))
 API_BASE=$candidate
 API_CODE=404
 poll
 jq -e '.remoteState == "fresh" and .updateAvailable == true and .comparison.status == "unavailable"' "$public"
-calls 4
+calls 5
 poll
-calls 4
+calls 5
 
 FIXTURE_NOW=$((now + 4500))
 API_CODE=200
 printf '{"commits": [' > "$API_BODY"
 poll
 jq -e '.remoteState == "fresh" and .comparison.status == "unavailable"' "$public"
-calls 5
+calls 6
 FIXTURE_NOW=$((now + 5400))
 API_CODE=timeout
 poll
 jq -e '.remoteState == "fresh" and .comparison.status == "unavailable"' "$public"
-calls 6
+calls 7
 
 FIXTURE_NOW=$((now + 6300))
 API_CODE=200
@@ -310,11 +327,11 @@ write_deployment "$deployed"
 make_response behind 0 2
 poll
 jq -e --arg candidate "$candidate" '.comparison | .base == $candidate and .status == "pending"' "$public"
-calls 7
+calls 8
 write_deployment "$deployed"
 local_only
 jq -e '.comparison | .status == "current" and .relationship == "behind" and .incoming == 0 and .outgoing == 2' "$public"
-calls 7
+calls 8
 
 # Valid JSON is insufficient if it describes the wrong pair or an incomplete page.
 pair=$(jq -cn --arg base "$API_BASE" --arg target "$FIXTURE_TIP" --arg repository "$FIXTURE_REPOSITORY" \
@@ -327,3 +344,42 @@ for invalid in '.base_commit.sha = ("0" * 40)' '.commits = []'; do
         exit 1
     fi
 done
+
+
+# The latest preview must be correct at page boundaries and with partial pages.
+API_RACE=false
+jq '.comparison.status = "pending"' "$public" > "$fixture/pending"
+mv "$fixture/pending" "$public"
+pair=$(jq -c --arg apiPath "$API_PATH" '. + {$apiPath}' <<< "$pair")
+for incoming in 0 1 19 20 21 22 39 40 41 60 61 99 100 101 251; do
+    if ((incoming == 0)); then
+        make_response behind 0 2
+    else
+        make_response ahead "$incoming" 0
+    fi
+    before=$(wc -l < "$API_CALLS")
+    result=$(fetch_comparison "$pair")
+    after=$(wc -l < "$API_CALLS")
+    ((after - before <= 3))
+    jq -e --argjson incoming "$incoming" --arg tip "$FIXTURE_TIP" '
+        .results[0] | .status == "current" and .incoming == $incoming
+        and .previewOrder == "latest"
+        and (.commits | length) == ([20, $incoming] | min)
+        and (if $incoming == 0 then .commits == [] else .commits[-1].sha == $tip end)
+        and (if $incoming > 20 then
+            .commits[0].sha == (("0" * 40) + (($incoming - 20) | tostring))[-40:]
+            else true end)
+    ' <<< "$result"
+done
+
+
+# Later-page errors must not publish incomplete or inconsistent previews.
+make_response ahead 41 0
+API_FAIL_PAGE=3
+API_RETRY=3600
+result=$(fetch_comparison "$pair")
+jq -e '.failure.status == "rate-limited" and .failure.retryAt - .failure.checkedAt >= 3600' <<< "$result"
+API_FAIL_PAGE=0
+API_MUTATE_PAGE=3
+result=$(fetch_comparison "$pair")
+jq -e '.failure.status == "unavailable"' <<< "$result"

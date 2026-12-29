@@ -100,32 +100,68 @@ fetch_comparison() (
     temporary=$(mktemp -d -- "$RUNTIME/.compare.XXXXXXXX") || return
     trap 'rm -rf -- "$temporary"' EXIT
 
-    # Compare only the immutable pair from comparison_view. curl must neither
-    # consult user configuration nor follow a redirect from the public API.
-    code=000
-    if metadata=$(curl --disable --silent --proto '=https' --connect-timeout 3 --max-time 6 \
-        --max-filesize 2097152 --cacert /etc/ssl/certs/ca-bundle.crt \
-        --header 'Accept: application/vnd.github+json' \
-        --output "$temporary/response" \
-        --write-out '%{http_code}\n%header{retry-after}\n%header{x-ratelimit-reset}' \
-        -- "https://api.github.com/repos/$api_path/compare/$base...$target?per_page=20&page=1"); then
-        mapfile -t headers <<< "$metadata"
-        code=${headers[0]}
-    fi
-    now=$(date +%s) || return
-    if [[ $code == 200 ]]; then
-        local entry
-        if entry=$(jq -ces --arg operation response --argjson pair "$pair" --argjson now "$now" \
-            -f "$COMPARISON_FILTER" < "$temporary/response" 2>/dev/null); then
-            comparison_cache | jq -c --argjson result "$entry" '
-                del(.failure) | .results = ([$result] + ((.results // []) | map(select(
-                    .repository != $result.repository or .base != $result.base or .target != $result.target
-                ))))[:4]
-            '
-            return
+    # Keep every page tied to the same immutable pair. Reset HTTP metadata so
+    # a failed later page cannot inherit a previous response's status/headers.
+    fetch_page() {
+        local page=$1
+        code=000
+        headers=()
+        if metadata=$(curl --disable --silent --proto '=https' --connect-timeout 3 --max-time 6 \
+            --max-filesize 2097152 --cacert /etc/ssl/certs/ca-bundle.crt \
+            --header 'Accept: application/vnd.github+json' \
+            --output "$temporary/response" \
+            --write-out '%{http_code}\n%header{retry-after}\n%header{x-ratelimit-reset}' \
+            -- "https://api.github.com/repos/$api_path/compare/$base...$target?per_page=20&page=$page"); then
+            mapfile -t headers <<< "$metadata"
+            code=${headers[0]:-000}
         fi
+        [[ $code == 200 ]] || return 1
+        now=$(date +%s) || return
+        jq -ces --arg operation response --argjson pair "$pair" --argjson now "$now" \
+            --argjson page "$page" -f "$COMPARISON_FILTER" \
+            < "$temporary/response" > "$temporary/page-$page.json" 2>/dev/null
+    }
+
+    local entry
+    collect_preview() {
+        local ahead start_page end_page page
+        local -a pages=()
+        fetch_page 1 || return
+        ahead=$(jq -er '.incoming' "$temporary/page-1.json") || return
+        # The API is oldest-first. The latest 20 span at most two final pages.
+        start_page=$((ahead > 20 ? (ahead - 20) / 20 + 1 : 1))
+        end_page=$((ahead > 0 ? (ahead + 19) / 20 : 1))
+        for ((page = start_page; page <= end_page; page++)); do
+            if ((page != 1)); then
+                fetch_page "$page" || return
+            fi
+            pages+=("$temporary/page-$page.json")
+        done
+
+        entry=$(jq -ces --slurpfile first "$temporary/page-1.json" '
+            $first[0] as $initial
+            | select(all(.[]; .repository == $initial.repository and .base == $initial.base
+                  and .target == $initial.target and .incoming == $initial.incoming
+                  and .outgoing == $initial.outgoing and .relationship == $initial.relationship))
+            | [.[].commits[]] as $commits
+            | select(($commits | unique_by(.sha) | length) == ($commits | length))
+            | $commits[-20:] as $tail
+            | select(($tail | length) == ([20, $initial.incoming] | min)
+                  and ($initial.incoming == 0 or any($tail[]; .sha == $initial.target)))
+            | $initial + {checkedAt: .[-1].checkedAt, previewOrder: "latest", commits: $tail}
+        ' "${pages[@]}") || return
+    }
+
+    if collect_preview; then
+        comparison_cache | jq -c --argjson result "$entry" '
+            del(.failure) | .results = ([$result] + ((.results // []) | map(select(
+                .repository != $result.repository or .base != $result.base or .target != $result.target
+            ))))[:4]
+        '
+        return
     fi
 
+    now=$(date +%s) || return
     local retry_at=$((now + 900))
     if [[ $code == 403 || $code == 429 ]]; then
         status=rate-limited

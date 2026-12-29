@@ -18,7 +18,7 @@ def current_pair($snapshot; $repository; $now):
      apiPath: "\($repo.owner)/\($repo.name)"};
 
 def cached_result($cache; $pair):
-  first(($cache.results // [])[] | objects | select(exact_pair($pair))) // null;
+  first(($cache.results // [])[] | objects | select(exact_pair($pair) and .previewOrder == "latest")) // null;
 
 def backoff($cache; $pair; $now):
   $cache.failure
@@ -75,15 +75,17 @@ def commit:
                                        or ($message | length) - $break - 1 > 1024)),
      author: ((($entry.commit.author.name // $entry.author.login) | strings
                | display_text(80; false) | select(length > 0)) // "Unknown author"),
-     timestamp: (try (($entry.commit.committer.date // $entry.commit.author.date)
+     timestamp: ((try (($entry.commit.committer.date // $entry.commit.author.date)
                       | strings | select(length == 20) as $date | fromdateiso8601
-                      | select(. > 0 and . <= 253402300799 and todateiso8601 == $date)) catch null) // null};
+                      | select(. > 0 and . <= 253402300799 and todateiso8601 == $date)) catch null) // null)};
 
-def response($pair; $now):
+def response($pair; $now; $page):
   . as $raw
   | select(.base_commit.sha == $pair.base and (.ahead_by | count) and (.behind_by | count)
            and .total_commits == .ahead_by and (.commits | type) == "array"
-           and (.commits | length) == ([20, .ahead_by] | min))
+           and ($page | count) and $page >= 1
+           and ($page == 1 or ($page - 1) * 20 < .ahead_by)
+           and (.commits | length) == ([20, (.ahead_by - ($page - 1) * 20)] | min))
   | (if .ahead_by == 0 and .behind_by == 0 then "identical"
      elif .behind_by == 0 then "ahead"
      elif .ahead_by == 0 then "behind"
@@ -92,11 +94,11 @@ def response($pair; $now):
   | [.commits[] | commit] as $commits
   | select(($commits | length) == ($raw.commits | length)
            and ($commits | unique_by(.sha) | length) == ($commits | length)
-           and ($raw.ahead_by == 0 or $raw.ahead_by > 20 or any($commits[]; .sha == $pair.target)))
+           and ($raw.ahead_by == 0 or $raw.ahead_by > $page * 20 or any($commits[]; .sha == $pair.target)))
   | ($pair | del(.apiPath)) + {status: "current", checkedAt: $now, relationship: $relationship,
       incoming: $raw.ahead_by, outgoing: $raw.behind_by, truncated: ($raw.ahead_by > 20), commits: $commits};
 
 if $operation == "present" then present(.[0]; .[1]; $ARGS.named.repository; $now)
 elif $operation == "request" then request(.[0]; .[1]; $ARGS.named.repository; $now)
-elif $operation == "response" then select(length == 1) | .[0] | response($ARGS.named.pair; $now)
+elif $operation == "response" then select(length == 1) | .[0] | response($ARGS.named.pair; $now; ($ARGS.named.page // 1))
 else error("Unknown GitOps comparison operation") end

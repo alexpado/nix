@@ -50,7 +50,7 @@ local render
 local function commitRows()
     local rows, seen = {}, {}
     if type(comparison.commits) ~= "table" then return rows end
-    for index = 1, 20 do
+    for index = 20, 1, -1 do
         local entry = comparison.commits[index]
         if type(entry) == "table" and snapshot.revision(entry.sha) and not seen[entry.sha] then
             local sha = entry.sha
@@ -121,7 +121,7 @@ local function comparisonRows()
         if #commits == 0 then
             table.insert(rows, label("Commit preview unavailable.", "on_surface_variant"))
         elseif comparison.truncated == true or #commits < comparison.incoming then
-            table.insert(rows, label("Showing the first " .. #commits .. " incoming commits.", "on_surface_variant", 2))
+            table.insert(rows, label("Showing the latest " .. #commits .. " incoming commits.", "on_surface_variant", 2))
         end
         for _, row in ipairs(commits) do table.insert(rows, row) end
     end

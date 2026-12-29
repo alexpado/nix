@@ -552,7 +552,7 @@ It hides when the tracked generation matches `main` and nothing is pending.
 Hover to see short revisions and check times. A current ahead comparison adds
 an incoming commit count. Click the widget to toggle the changelog panel;
 select a commit with a description to expand it. The panel shows the exact
-pair, whether the histories diverged, and up to the first 20 incoming commits.
+pair, whether the histories diverged, and up to the latest 20 incoming commits.
 A prepared boot compares the selected candidate, which can differ from both
 the running generation and the `main` tip. Neither the count nor the changelog
 verifies signatures or deployment approval.

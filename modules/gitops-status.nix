@@ -35,7 +35,7 @@
           Type = "oneshot";
           ExecStart = command mode;
           UMask = "0077";
-          TimeoutStartSec = "30s";
+          TimeoutStartSec = if mode == "poll" then "60s" else "30s";
           NoNewPrivileges = true;
           ProtectSystem = "strict";
           ProtectHome = true;
