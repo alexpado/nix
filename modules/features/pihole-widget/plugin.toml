@@ -51,6 +51,7 @@ options = [
   { value = "blocked", label_key = "metric.blocked" },
   { value = "total", label_key = "metric.total" },
   { value = "clients", label_key = "metric.clients" },
+  { value = "none", label_key = "metric.none" },
 ]
 
 [[setting]]

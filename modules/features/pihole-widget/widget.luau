@@ -1,5 +1,9 @@
 local view = require("./view.luau")
 
+local function prefixText(prefix, text)
+    return if text and text ~= "" then prefix .. " · " .. text else prefix
+end
+
 function update()
     local status = view.snapshot()
     local dns = status.dns or {}
@@ -12,27 +16,29 @@ function update()
     end
 
     local fresh = view.summaryFresh(status)
-    local text, glyph, color
+    local text = ""
+    local glyph, color
     if fresh then
         local summary = status.summary
         local metric = noctalia.getConfig("metric")
-        text = if metric == "percent" or not metric then view.percent(summary.percent) else view.number(summary[metric])
+
+        if metric ~= "none" then
+            text = if metric == "percent" or not metric
+                then view.percent(summary.percent)
+                else view.number(summary[metric])
+        end
+
         if status.blockingStatus == "current" and status.blocking and status.blocking.value == "disabled"
             and view.fresh(status.blocking, (status.interval or 30) * 2 + 10) then
-            text, glyph, color = "Off · " .. text, "shield-off", "error"
+            text, glyph, color = prefixText("Off", text), "shield-off", "error"
         elseif status.blockingStatus == "current" and status.blocking and status.blocking.value == "failed"
             and view.fresh(status.blocking, (status.interval or 30) * 2 + 10) then
-            text, glyph, color = "Failed · " .. text, "toast-error", "error"
-        elseif dns.status == "pihole" then
-            glyph, color = "shield-check", "primary"
-        elseif dns.status == "mixed" or dns.status == "other" then
-            glyph, color = "network", "tertiary"
+            text, glyph, color = prefixText("Failed", text), "toast-error", "error"
+        elseif status.blocking then
+            glyph, color = "shield-check", "tertiary"
         else
-            glyph, color = "help", "on_surface_variant"
+            glyph, color = "shield-off", "error"
         end
-        if dns.status == "mixed" then text ..= " · Mixed DNS"
-        elseif dns.status == "other" then text ..= " · Other DNS"
-        elseif dns.status ~= "pihole" then text ..= " · DNS ?" end
     else
         text = if status.summary then "Stale" else ""
         if view.isUnreachable(status.api) then

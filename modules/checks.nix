@@ -273,7 +273,7 @@
             '';
 
         pihole-widget =
-          assert !(workstation.desktop.localPlugins ? pihole) && !(lab.desktop.localPlugins ? pihole);
+          assert !(lab.desktop.localPlugins ? pihole);
           assert !((server.desktop.localPlugins or { }) ? pihole);
           pkgs.runCommand "pihole-widget"
             {

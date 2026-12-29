@@ -43,4 +43,6 @@
     main = "Acer Technologies XF240Q P 0x920033F4";
     secondary = "eDP-1";
   };
+
+  desktop.pihole.enable = true;
 }

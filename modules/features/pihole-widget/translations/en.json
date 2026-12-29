@@ -9,5 +9,6 @@
   "metric.percent": "Blocking percentage",
   "metric.blocked": "Blocked queries",
   "metric.total": "Total queries",
-  "metric.clients": "Active clients"
+  "metric.clients": "Active clients",
+  "metric.none": "No label"
 }
